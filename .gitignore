@@ -10,3 +10,6 @@ Vendor/DeckLinkSDK/include/*
 
 # Native Windows build output.
 Windows/build/
+
+# WinUI code generation.
+Windows/WinUI/Generated Files/
