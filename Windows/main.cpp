@@ -44,10 +44,12 @@ struct Show {
     HWND editor{}, edit{}, cancelEdit{}, dialogOwner{};
     std::vector<Display> monitors;
     Presentation presentation;
+    size_t presentationRevision = 0;
     bool canSave = false;
     nlohmann::json savedTextPresentation;
     int liveSlide = -1;
     bool editing = false;
+    int editingSlide = -1;
     bool blackedOut = false;
 } show;
 
@@ -99,6 +101,7 @@ void cue(int index) {
 }
 
 void installPresentation(Presentation loaded, bool canSave) {
+    ++show.presentationRevision;
     show.canSave = canSave;
     show.savedTextPresentation = nullptr;
     show.presentation = std::move(loaded);
@@ -214,6 +217,7 @@ std::string makeGuid() {
 
 void toggleSlideEditor(bool editing) {
     show.editing = editing;
+    if (!editing) show.editingSlide = -1;
     ShowWindow(show.preview, editing ? SW_HIDE : SW_SHOW);
     ShowWindow(show.editor, editing ? SW_SHOW : SW_HIDE);
     ShowWindow(show.cancelEdit, editing ? SW_SHOW : SW_HIDE);
@@ -223,11 +227,12 @@ void toggleSlideEditor(bool editing) {
     updatePlayback();
 }
 
-void editSlide() {
-    if (!show.canSave || show.liveSlide < 0) return;
-    auto& slide = show.presentation.slides[show.liveSlide];
+void editSlide(int index) {
+    if (!show.canSave) return;
     if (!show.editing) {
-        auto text = wide(slide.text);
+        if (index < 0 || index >= static_cast<int>(show.presentation.slides.size())) return;
+        show.editingSlide = index;
+        auto text = wide(show.presentation.slides[index].text);
         for (size_t i = 0; (i = text.find(L'\n', i)) != std::wstring::npos; i += 2) {
             text.insert(i, 1, L'\r');
         }
@@ -240,7 +245,7 @@ void editSlide() {
     draft.resize(GetWindowTextW(show.editor, draft.data(), length + 1));
     auto text = utf8(draft);
     text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
-    slide.text = std::move(text);
+    show.presentation.slides[show.editingSlide].text = std::move(text);
     toggleSlideEditor(false);
     SetWindowTextW(show.status, L"Slide text applied.");
 }
@@ -480,7 +485,7 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
         case pasteButton: pasteSlides(); break;
         case saveButton: savePresentation(); break;
         case editButton:
-            try { editSlide(); }
+            try { editSlide(show.liveSlide); }
             catch (const std::exception& error) { SetWindowTextW(show.status, wide(error.what()).c_str()); }
             break;
         case cancelEditButton:

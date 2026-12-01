@@ -21,8 +21,8 @@ in the preview. You can also copy text and use **Paste slides** or **Ctrl+V** in
 Blank lines start a new slide, and bracketed labels such as `[Chorus]` name sections.
 Use **Save presentation** to save imported or pasted text as Churchfront JSON. Reopen it on Windows
 or place a copy in the Mac library's `Presentations` folder while the Mac app is closed.
-For slides created from text or reopened from a Windows text export, select a slide and choose **Edit slide**. The output changes when you
-choose **Apply text**. The full slide editor, media, themes, and hardware outputs require the Mac app.
+For slides created from text or reopened from a Windows text export, select a slide and choose **Edit slide**.
+Choose **Apply text** to update the selected slide. The full slide editor, media, themes, and hardware outputs require the Mac app.
 
 Download the native WinUI 3 x64 build from a successful **Windows desktop** workflow run under **Actions**,
 or build it on Windows with CMake and Visual Studio's Desktop development with C++ workload.
@@ -35,7 +35,8 @@ msbuild Windows/WinUI/ChurchfrontScreens.vcxproj -restore -p:Configuration=Relea
 ```
 
 Run `ChurchfrontScreens.exe` from `Windows/build/winui` with the bundled Windows App SDK files alongside it. Use **Open presentation**, choose a display,
-and click **Start output**. Click a slide or use the arrow keys to navigate. **Blackout** clears the
+and click **Start output**. Select a slide to preview it, then choose **Go live** to send it to the output.
+**Previous** and **Next** step through the live slides. **Blackout** clears the
 output until toggled again. In the fullscreen window, use the arrow keys to navigate, **B** to toggle
 blackout, or **Esc** to close the output.
 

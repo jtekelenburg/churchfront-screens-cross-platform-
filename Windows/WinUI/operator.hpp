@@ -54,28 +54,20 @@ public:
         paste.Click([this](auto&&, auto&&) { pasteSlides(); refresh(); });
         save.Click([this](auto&&, auto&&) { savePresentation(); refresh(); });
         output.Click([this](auto&&, auto&&) { toggleOutput(); refresh(); });
-        previous.Click([](auto&&, auto&&) { cue(show.liveSlide - 1); });
-        next.Click([](auto&&, auto&&) { cue(show.liveSlide + 1); });
+        previous.Click([this](auto&&, auto&&) { takeSlide(show.liveSlide - 1); });
+        next.Click([this](auto&&, auto&&) { takeSlide(show.liveSlide + 1); });
+        goLive.Click([this](auto&&, auto&&) { takeSlide(pendingSlide); });
         blackout.Click([](auto&&, auto&&) {
             show.blackedOut = !show.blackedOut;
             updatePlayback();
         });
-        edit.Click([this](auto&&, auto&&) {
-            try {
-                if (show.editing) SetWindowTextW(show.editor, draft.Text().c_str());
-                editSlide();
-                if (show.editing) {
-                    draft.Text(winrt::hstring(controlText(show.editor)));
-                    draft.Focus(xaml::FocusState::Programmatic);
-                }
-            } catch (const std::exception& error) {
-                SetWindowTextW(show.status, wide(error.what()).c_str());
-            }
-            refresh();
-        });
+        edit.Click([this](auto&&, auto&&) { editSelected(); });
         cancel.Click([](auto&&, auto&&) { toggleSlideEditor(false); });
         slides.SelectionChanged([this](auto&&, auto&&) {
-            if (!refreshing) cue(slides.SelectedIndex());
+            if (!refreshing) {
+                pendingSlide = slides.SelectedIndex();
+                refresh();
+            }
         });
         displays.SelectionChanged([this](auto&&, auto&&) {
             if (!refreshing) SendMessageW(show.displays, CB_SETCURSEL, displays.SelectedIndex(), 0);
@@ -114,7 +106,24 @@ public:
             slides.Items().Size() != 2 || !edit.IsEnabled()) {
             throw winrt::hresult_error(E_FAIL, L"The WinUI operator did not render the loaded presentation.");
         }
-        smokeStage("Loaded the presentation into the WinUI operator.");
+        slides.SelectedIndex(1);
+        if (preview.Text() != L"Service begins shortly." || show.liveSlide != 0 || !goLive.IsEnabled()) {
+            throw winrt::hresult_error(E_FAIL, L"Selecting a preview unexpectedly changed live output.");
+        }
+        editSelected();
+        draft.Text(L"Service begins shortly.\r\nPlease take your seats.");
+        editSelected();
+        if (show.liveSlide != 0 || preview.Text() != L"Service begins shortly.\nPlease take your seats.") {
+            throw winrt::hresult_error(E_FAIL, L"Editing a preview unexpectedly changed live output.");
+        }
+        takeSlide(pendingSlide);
+        if (show.liveSlide != 1 || goLive.IsEnabled() ||
+            liveText() != L"Service begins shortly.\nPlease take your seats.") {
+            throw winrt::hresult_error(E_FAIL, L"Go live did not cue the previewed slide.");
+        }
+        takeSlide(0);
+        slides.SelectedIndex(1);
+        smokeStage("Loaded the presentation and verified preview-to-live playback.");
         wchar_t capturePath[32768]{};
         const auto length = GetEnvironmentVariableW(L"CUESCREENS_WINUI_CAPTURE", capturePath, 32768);
         if (length == 0) ExitProcess(0);
@@ -143,9 +152,29 @@ public:
 
     void refresh() {
         refreshing = true;
-        syncItems(slides, show.slides, LB_GETCOUNT, LB_GETTEXTLEN, LB_GETTEXT, LB_GETCURSEL);
-        syncItems(displays, show.displays, CB_GETCOUNT, CB_GETLBTEXTLEN, CB_GETLBTEXT, CB_GETCURSEL);
-        preview.Text(winrt::hstring(liveText()));
+        if (presentationRevision != show.presentationRevision) {
+            presentationRevision = show.presentationRevision;
+            pendingSlide = -1;
+        }
+        if (pendingSlide == show.liveSlide) pendingSlide = -1;
+        const auto index = previewIndex();
+        syncItems(slides, show.slides, LB_GETCOUNT, LB_GETTEXTLEN, LB_GETTEXT, index);
+        syncItems(displays, show.displays, CB_GETCOUNT, CB_GETLBTEXTLEN, CB_GETLBTEXT,
+            static_cast<int>(SendMessageW(show.displays, CB_GETCURSEL, 0, 0)));
+
+        const auto words = pendingSlide >= 0 ? wide(show.presentation.slides[pendingSlide].text) : liveText();
+        preview.Text(winrt::hstring(words));
+        std::wstring caption;
+        if (pendingSlide >= 0) {
+            caption = L"Preview: slide " + std::to_wstring(pendingSlide + 1);
+            if (show.blackedOut) caption += L"   |   Output blacked out";
+            else if (show.liveSlide >= 0) caption += L"   |   Live: slide " + std::to_wstring(show.liveSlide + 1);
+        } else if (show.blackedOut) {
+            caption = L"Output blacked out";
+        } else if (show.liveSlide >= 0) {
+            caption = L"Live: slide " + std::to_wstring(show.liveSlide + 1);
+        }
+        previewCaption.Text(winrt::hstring(caption));
         status.Text(winrt::hstring(controlText(show.status)));
         open.IsEnabled(!show.editing);
         paste.IsEnabled(!show.editing);
@@ -157,7 +186,8 @@ public:
         output.Content(winrt::box_value(show.outputWindow ? L"Stop output" : L"Start output"));
         displays.IsEnabled(!show.outputWindow);
         slides.IsEnabled(!show.editing);
-        edit.IsEnabled(IsWindowEnabled(show.edit));
+        goLive.IsEnabled(!show.editing && pendingSlide >= 0);
+        edit.IsEnabled(show.canSave && index >= 0);
         edit.Content(winrt::box_value(show.editing ? L"Apply text" : L"Edit slide…"));
         cancel.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         draft.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
@@ -166,6 +196,30 @@ public:
     }
 
 private:
+    int previewIndex() const {
+        return pendingSlide >= 0 ? pendingSlide : show.liveSlide;
+    }
+
+    void takeSlide(int index) {
+        if (index < 0 || index >= static_cast<int>(show.presentation.slides.size()) || show.editing) return;
+        pendingSlide = -1;
+        cue(index);
+    }
+
+    void editSelected() {
+        try {
+            if (show.editing) SetWindowTextW(show.editor, draft.Text().c_str());
+            editSlide(previewIndex());
+            if (show.editing) {
+                draft.Text(winrt::hstring(controlText(show.editor)));
+                draft.Focus(xaml::FocusState::Programmatic);
+            }
+        } catch (const std::exception& error) {
+            SetWindowTextW(show.status, wide(error.what()).c_str());
+        }
+        refresh();
+    }
+
     static controls::Button button(wchar_t const* label) {
         controls::Button element;
         element.Content(winrt::box_value(label));
@@ -244,6 +298,9 @@ private:
         output.VerticalAlignment(xaml::VerticalAlignment::Bottom);
         outputControls.Children().Append(displays);
         outputControls.Children().Append(output);
+        goLive = button(L"Go live");
+        goLive.VerticalAlignment(xaml::VerticalAlignment::Bottom);
+        outputControls.Children().Append(goLive);
         place(body, outputControls, 0);
 
         preview = controls::TextBlock{};
@@ -254,11 +311,18 @@ private:
         preview.VerticalAlignment(xaml::VerticalAlignment::Center);
         controls::ScrollViewer scroll;
         scroll.Content(preview);
+        controls::Grid previewLayout;
+        row(previewLayout, GridUnitType::Auto);
+        row(previewLayout, GridUnitType::Star);
+        previewCaption = controls::TextBlock{};
+        previewCaption.Foreground(xaml::Media::SolidColorBrush({255, 203, 213, 225}));
+        place(previewLayout, previewCaption, 0);
+        place(previewLayout, scroll, 1);
         previewBorder = controls::Border{};
         previewBorder.Background(xaml::Media::SolidColorBrush({255, 17, 24, 39}));
         previewBorder.Padding({20, 20, 20, 20});
         previewBorder.CornerRadius({8, 8, 8, 8});
-        previewBorder.Child(scroll);
+        previewBorder.Child(previewLayout);
         place(body, previewBorder, 1);
 
         draft = controls::TextBox{};
@@ -286,7 +350,7 @@ private:
     }
 
     template<typename Selector>
-    static void syncItems(Selector const& selector, HWND source, UINT countMessage, UINT lengthMessage, UINT textMessage, UINT selectionMessage) {
+    static void syncItems(Selector const& selector, HWND source, UINT countMessage, UINT lengthMessage, UINT textMessage, int selection) {
         auto items = selector.Items();
         const auto count = SendMessageW(source, countMessage, 0, 0);
         bool changed = count < 0 || items.Size() != static_cast<uint32_t>(count);
@@ -304,17 +368,19 @@ private:
             items.Clear();
             for (const auto& label : labels) items.Append(winrt::box_value(label));
         }
-        selector.SelectedIndex(static_cast<int>(SendMessageW(source, selectionMessage, 0, 0)));
+        selector.SelectedIndex(selection);
     }
 
     xaml::Window window;
     HWND backend{};
     bool refreshing = false;
+    size_t presentationRevision = 0;
+    int pendingSlide = -1;
     controls::Button open{nullptr}, paste{nullptr}, save{nullptr}, output{nullptr}, previous{nullptr}, next{nullptr};
-    controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr};
+    controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr};
     controls::ListView slides{nullptr};
     controls::ComboBox displays{nullptr};
-    controls::TextBlock preview{nullptr}, status{nullptr};
+    controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
     controls::Border previewBorder{nullptr};
     controls::TextBox draft{nullptr};
 };

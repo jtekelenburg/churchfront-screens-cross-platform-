@@ -11,6 +11,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 - Edit text slides in the Windows operator window and apply changes when ready.
 - Use a native WinUI 3 operator window for the Windows preview.
 - Reopen and edit Windows text exports while preserving their IDs.
+- Preview a slide in the Windows operator before sending it to the output with Go live.
 
 ### Changed
 - Lyric parsing now lives in a shared Swift package with tests on macOS and Linux.
