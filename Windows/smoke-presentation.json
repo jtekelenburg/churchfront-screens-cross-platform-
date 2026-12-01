@@ -1,0 +1,12 @@
+{
+  "name": "Windows smoke test",
+  "groups": [
+    {
+      "name": "Verse",
+      "slides": [
+        { "elements": [{ "kind": "text", "text": "First slide" }] },
+        { "elements": [{ "kind": "text", "text": "Second slide" }] }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+name: Windows desktop
+
+on:
+  push:
+    paths:
+      - 'Windows/**'
+      - '.github/workflows/windows.yml'
+      - 'LICENSE'
+      - 'NOTICE'
+  pull_request:
+    paths:
+      - 'Windows/**'
+      - '.github/workflows/windows.yml'
+      - 'LICENSE'
+      - 'NOTICE'
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S Windows -B Windows/build -A x64
+      - run: cmake --build Windows/build --config Release
+      - run: ctest --test-dir Windows/build -C Release --output-on-failure
+      - name: Collect application and notices
+        run: |
+          New-Item -ItemType Directory -Path Windows/build/artifact
+          Copy-Item Windows/build/Release/ChurchfrontScreens.exe Windows/build/artifact
+          Copy-Item LICENSE Windows/build/artifact/LICENSE.txt
+          Copy-Item NOTICE Windows/build/artifact/NOTICE.txt
+          Copy-Item Windows/build/_deps/nlohmann_json-src/LICENSE.MIT Windows/build/artifact/nlohmann-json-LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: churchfront-screens-windows-x64
+          path: Windows/build/artifact/
+          if-no-files-found: error

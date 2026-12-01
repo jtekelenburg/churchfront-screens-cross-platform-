@@ -1,0 +1,379 @@
+#include <windows.h>
+#include <commdlg.h>
+
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#ifdef CUESCREENS_WINDOW_SMOKE_TEST
+#include <iostream>
+#endif
+#include <vector>
+
+#include "presentation.hpp"
+
+namespace {
+constexpr wchar_t operatorClass[] = L"ChurchfrontScreensOperator";
+constexpr wchar_t outputClass[] = L"ChurchfrontScreensOutput";
+enum Control { openButton = 100, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton };
+
+struct Display {
+    HMONITOR handle;
+    RECT bounds;
+    std::wstring label;
+};
+
+struct Show {
+    HINSTANCE instance{};
+    HWND operatorWindow{}, outputWindow{}, slides{}, displays{}, outputToggle{}, previous{}, next{}, blackout{}, status{}, preview{};
+    std::vector<Display> monitors;
+    Presentation presentation;
+    int liveSlide = -1;
+    bool blackedOut = false;
+} show;
+
+std::wstring wide(const std::string& text) {
+    if (text.empty() || text.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return {};
+    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (count <= 0) return {};
+    std::wstring result(count, L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), result.data(), count);
+    return result;
+}
+
+std::wstring liveText() {
+    if (show.blackedOut || show.liveSlide < 0) return {};
+    return wide(show.presentation.slides[show.liveSlide].text);
+}
+
+void updatePlayback() {
+    const auto text = liveText();
+    SetWindowTextW(show.preview, text.c_str());
+    SendMessageW(show.slides, LB_SETCURSEL, show.liveSlide, 0);
+    EnableWindow(show.previous, show.liveSlide > 0);
+    EnableWindow(show.next, show.liveSlide + 1 < static_cast<int>(show.presentation.slides.size()));
+    EnableWindow(show.blackout, !show.presentation.slides.empty());
+    SetWindowTextW(show.blackout, show.blackedOut ? L"Restore output" : L"Blackout");
+    if (show.outputWindow) InvalidateRect(show.outputWindow, nullptr, FALSE);
+}
+
+void cue(int index) {
+    if (index < 0 || index >= static_cast<int>(show.presentation.slides.size())) return;
+    show.liveSlide = index;
+    updatePlayback();
+}
+
+void loadPresentation(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("Could not read the selected file.");
+    auto loaded = readPresentation(file);
+    show.presentation = std::move(loaded);
+    show.liveSlide = -1;
+    show.blackedOut = false;
+    SendMessageW(show.slides, LB_RESETCONTENT, 0, 0);
+    int position = 1;
+    for (const auto& slide : show.presentation.slides) {
+        const auto name = slide.label.empty() ? slide.section : slide.label;
+        const auto label = std::to_wstring(position++) + L". " + (name.empty() ? L"Slide" : wide(name));
+        SendMessageW(show.slides, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+    }
+    SetWindowTextW(show.status, wide(show.presentation.name + " | Select a slide or press Next.").c_str());
+    updatePlayback();
+}
+
+void openPresentation() {
+    std::wstring path(32768, L'\0');
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = show.operatorWindow;
+    dialog.lpstrFilter = L"Churchfront presentation (*.json)\0*.json\0";
+    dialog.lpstrFile = path.data();
+    dialog.nMaxFile = static_cast<DWORD>(path.size());
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialog)) return;
+
+    try {
+        loadPresentation(std::filesystem::path(path.c_str()));
+    } catch (const std::exception& error) {
+        MessageBoxW(show.operatorWindow, wide(error.what()).c_str(), L"Could not open presentation", MB_OK | MB_ICONWARNING);
+    }
+}
+
+BOOL CALLBACK collectDisplay(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) return TRUE;
+    const auto& rect = info.rcMonitor;
+    auto label = std::wstring(info.szDevice) + L"  " + std::to_wstring(rect.right - rect.left) +
+                 L" × " + std::to_wstring(rect.bottom - rect.top);
+    if (info.dwFlags & MONITORINFOF_PRIMARY) label += L" (primary)";
+    reinterpret_cast<std::vector<Display>*>(data)->push_back({monitor, rect, std::move(label)});
+    return TRUE;
+}
+
+void refreshDisplays() {
+    const auto selected = SendMessageW(show.displays, CB_GETCURSEL, 0, 0);
+    const HMONITOR previousMonitor = selected >= 0 ? show.monitors[selected].handle : nullptr;
+    show.monitors.clear();
+    EnumDisplayMonitors(nullptr, nullptr, collectDisplay, reinterpret_cast<LPARAM>(&show.monitors));
+    SendMessageW(show.displays, CB_RESETCONTENT, 0, 0);
+    for (const auto& display : show.monitors) {
+        SendMessageW(show.displays, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(display.label.c_str()));
+    }
+    const auto found = std::find_if(show.monitors.begin(), show.monitors.end(), [&](const Display& display) {
+        return display.handle == previousMonitor;
+    });
+    if (found != show.monitors.end()) {
+        SendMessageW(show.displays, CB_SETCURSEL, found - show.monitors.begin(), 0);
+    } else if (!previousMonitor && !show.monitors.empty()) {
+        const auto operatorMonitor = MonitorFromWindow(show.operatorWindow, MONITOR_DEFAULTTONEAREST);
+        const auto external = std::find_if(show.monitors.begin(), show.monitors.end(), [&](const Display& display) {
+            return display.handle != operatorMonitor;
+        });
+        SendMessageW(show.displays, CB_SETCURSEL, external == show.monitors.end() ? 0 : external - show.monitors.begin(), 0);
+    }
+}
+
+void toggleOutput() {
+    if (show.outputWindow) {
+        DestroyWindow(show.outputWindow);
+        return;
+    }
+    const auto selected = SendMessageW(show.displays, CB_GETCURSEL, 0, 0);
+    if (selected < 0) {
+        SetWindowTextW(show.status, L"Choose a display for output.");
+        return;
+    }
+    const auto& display = show.monitors[selected];
+    const RECT rect = display.bounds;
+    show.outputWindow = CreateWindowExW(WS_EX_TOPMOST, outputClass, L"Churchfront Screens Output", WS_POPUP,
+        rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+        nullptr, nullptr, show.instance, nullptr);
+    if (!show.outputWindow) {
+        SetWindowTextW(show.status, L"Could not open the output window.");
+        return;
+    }
+    const bool sameDisplay = display.handle == MonitorFromWindow(show.operatorWindow, MONITOR_DEFAULTTONEAREST);
+    ShowWindow(show.outputWindow, sameDisplay ? SW_SHOW : SW_SHOWNOACTIVATE);
+    SetWindowTextW(show.outputToggle, L"Stop output");
+    EnableWindow(show.displays, FALSE);
+}
+
+void paintOutput(HWND window) {
+    PAINTSTRUCT paint{};
+    HDC dc = BeginPaint(window, &paint);
+    RECT bounds{};
+    GetClientRect(window, &bounds);
+    FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    const auto words = liveText();
+    if (!words.empty()) {
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        const int margin = bounds.right / 16;
+        RECT textArea{margin, 0, bounds.right - margin, bounds.bottom};
+        constexpr UINT format = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL;
+        for (int size = std::max(12, static_cast<int>(bounds.bottom / 13)); ; size = std::max(12, size - 4)) {
+            HFONT font = CreateFontW(-size, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+            auto previousFont = SelectObject(dc, font);
+            RECT measured = textArea;
+            DrawTextW(dc, words.c_str(), -1, &measured, format | DT_CALCRECT);
+            const bool fits = measured.bottom <= bounds.bottom * 9 / 10 &&
+                measured.right - measured.left <= textArea.right - textArea.left;
+            if (fits || size == 12) {
+                textArea.top = std::max(0L, (bounds.bottom - measured.bottom) / 2);
+                DrawTextW(dc, words.c_str(), -1, &textArea, format);
+            }
+            SelectObject(dc, previousFont);
+            DeleteObject(font);
+            if (fits || size == 12) break;
+        }
+    }
+    EndPaint(window, &paint);
+}
+
+LRESULT CALLBACK outputProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_PAINT:
+        paintOutput(window);
+        return 0;
+    case WM_KEYDOWN:
+        if (wParam == VK_ESCAPE) { DestroyWindow(window); return 0; }
+        if (wParam == VK_LEFT || wParam == VK_RIGHT) {
+            cue(show.liveSlide + (wParam == VK_RIGHT ? 1 : -1));
+            return 0;
+        }
+        if (wParam == 'B' && !show.presentation.slides.empty() && !(lParam & (1L << 30))) {
+            show.blackedOut = !show.blackedOut;
+            updatePlayback();
+            return 0;
+        }
+        break;
+    case WM_DESTROY:
+        show.outputWindow = nullptr;
+        SetWindowTextW(show.outputToggle, L"Start output");
+        EnableWindow(show.displays, TRUE);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+HWND control(HWND parent, const wchar_t* type, const wchar_t* title, DWORD style, Control id = {}) {
+    auto child = CreateWindowExW(0, type, title, WS_CHILD | WS_VISIBLE | style, 0, 0, 0, 0,
+        parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), show.instance, nullptr);
+    SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+    return child;
+}
+
+void layout(HWND window, int width, int height) {
+    const int column = std::max(170, width / 4);
+    const int right = column + 32;
+    MoveWindow(GetDlgItem(window, openButton), 16, 16, column, 30, TRUE);
+    MoveWindow(show.slides, 16, 56, column, height - 72, TRUE);
+    MoveWindow(show.displays, right, 16, width - right - 146, 240, TRUE);
+    MoveWindow(show.outputToggle, width - 130, 16, 114, 30, TRUE);
+    MoveWindow(show.status, right, 56, width - right - 16, 32, TRUE);
+    MoveWindow(show.preview, right, 92, width - right - 16, height - 152, TRUE);
+    MoveWindow(show.previous, right, height - 46, 85, 30, TRUE);
+    MoveWindow(show.next, right + 94, height - 46, 85, 30, TRUE);
+    MoveWindow(show.blackout, right + 188, height - 46, 122, 30, TRUE);
+}
+
+LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_CREATE:
+        show.operatorWindow = window;
+        control(window, L"BUTTON", L"Open presentation…", WS_TABSTOP, openButton);
+        show.slides = control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, slideList);
+        show.displays = control(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, displayPicker);
+        show.outputToggle = control(window, L"BUTTON", L"Start output", WS_TABSTOP, outputButton);
+        show.status = control(window, L"STATIC", L"Open a presentation to begin.", SS_LEFT);
+        show.preview = control(window, L"STATIC", L"", WS_BORDER | SS_CENTER | SS_NOPREFIX);
+        show.previous = control(window, L"BUTTON", L"Previous", WS_TABSTOP, previousButton);
+        show.next = control(window, L"BUTTON", L"Next", WS_TABSTOP, nextButton);
+        show.blackout = control(window, L"BUTTON", L"Blackout", WS_TABSTOP, blackoutButton);
+        refreshDisplays();
+        updatePlayback();
+        return 0;
+    case WM_SIZE:
+        if (wParam != SIZE_MINIMIZED) layout(window, LOWORD(lParam), HIWORD(lParam));
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto& minimum = reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize;
+        minimum = {620, 390};
+        return 0;
+    }
+    case WM_COMMAND:
+        switch (LOWORD(wParam)) {
+        case openButton: openPresentation(); break;
+        case slideList:
+            if (HIWORD(wParam) == LBN_SELCHANGE) cue(static_cast<int>(SendMessageW(show.slides, LB_GETCURSEL, 0, 0)));
+            break;
+        case outputButton: toggleOutput(); break;
+        case previousButton: cue(show.liveSlide - 1); break;
+        case nextButton: cue(show.liveSlide + 1); break;
+        case blackoutButton:
+            show.blackedOut = !show.blackedOut;
+            updatePlayback();
+            break;
+        }
+        return 0;
+    case WM_DISPLAYCHANGE:
+        if (show.outputWindow) DestroyWindow(show.outputWindow);
+        refreshDisplays();
+        return 0;
+    case WM_DESTROY:
+        if (show.outputWindow) DestroyWindow(show.outputWindow);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+bool registerClass(const wchar_t* name, WNDPROC procedure, HBRUSH background) {
+    WNDCLASSW window{};
+    window.lpfnWndProc = procedure;
+    window.hInstance = show.instance;
+    window.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    window.hbrBackground = background;
+    window.lpszClassName = name;
+    return RegisterClassW(&window) != 0;
+}
+HWND createOperator(HINSTANCE instance) {
+    show.instance = instance;
+    SetProcessDPIAware();
+    if (!registerClass(operatorClass, operatorProcedure, reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1)) ||
+        !registerClass(outputClass, outputProcedure, nullptr)) return nullptr;
+    return CreateWindowExW(0, operatorClass, L"Churchfront Screens", WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CW_USEDEFAULT, 900, 600, nullptr, nullptr, instance, nullptr);
+}
+}
+
+#ifdef CUESCREENS_WINDOW_SMOKE_TEST
+int main() {
+    const auto window = createOperator(GetModuleHandleW(nullptr));
+    if (!window) {
+        std::cerr << "Could not create the operator window.\n";
+        return 1;
+    }
+    const auto require = [](bool condition, const char* message) {
+        if (!condition) throw std::runtime_error(message);
+    };
+    const auto click = [](Control id) {
+        const auto button = GetDlgItem(show.operatorWindow, id);
+        SendMessageW(show.operatorWindow, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(button));
+    };
+    try {
+        loadPresentation(L"smoke-presentation.json");
+        require(SendMessageW(show.slides, LB_GETCOUNT, 0, 0) == 2 && liveText().empty(),
+            "Opening a presentation should populate the list and leave the output blank.");
+        click(nextButton);
+        require(liveText() == L"First slide", "Next should cue the first slide.");
+        const auto selected = SendMessageW(show.displays, CB_GETCURSEL, 0, 0);
+        require(selected >= 0, "The operator window should detect a display.");
+        const RECT expected = show.monitors[selected].bounds;
+        click(outputButton);
+        RECT actual{};
+        require(show.outputWindow && IsWindowVisible(show.outputWindow) &&
+            GetWindowRect(show.outputWindow, &actual) && EqualRect(&expected, &actual),
+            "Output should open a visible window that covers the selected display.");
+        SendMessageW(show.outputWindow, WM_KEYDOWN, VK_RIGHT, 0);
+        require(liveText() == L"Second slide", "The fullscreen window should handle the Right key.");
+        SendMessageW(show.outputWindow, WM_KEYDOWN, 'B', 0);
+        require(liveText().empty(), "Blackout should clear the output.");
+        SendMessageW(show.outputWindow, WM_KEYDOWN, 'B', 0);
+        require(liveText() == L"Second slide", "Restoring output should keep the current slide.");
+        require(UpdateWindow(show.outputWindow), "The output window should process its pending paint.");
+        SendMessageW(show.outputWindow, WM_KEYDOWN, VK_ESCAPE, 0);
+        require(!show.outputWindow && IsWindowEnabled(show.displays), "Escape should close output and release display selection.");
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        DestroyWindow(window);
+        return 1;
+    }
+    DestroyWindow(window);
+    return 0;
+}
+#else
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int command) {
+    const auto window = createOperator(instance);
+    if (!window) return 1;
+    ShowWindow(window, command);
+
+    MSG event{};
+    BOOL result;
+    while ((result = GetMessageW(&event, nullptr, 0, 0)) > 0) {
+        if (event.message == WM_KEYDOWN && event.hwnd != show.displays &&
+            (event.hwnd == window || IsChild(window, event.hwnd)) &&
+            (event.wParam == VK_LEFT || event.wParam == VK_RIGHT)) {
+            cue(show.liveSlide + (event.wParam == VK_RIGHT ? 1 : -1));
+            continue;
+        }
+        if (!IsDialogMessageW(window, &event)) {
+            TranslateMessage(&event);
+            DispatchMessageW(&event);
+        }
+    }
+    return result < 0 ? 1 : static_cast<int>(event.wParam);
+}
+#endif

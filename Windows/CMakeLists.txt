@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.24)
+project(ChurchfrontScreensWindows LANGUAGES CXX)
+
+include(FetchContent)
+FetchContent_Declare(nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(presentation-tests presentation_test.cpp)
+    target_compile_features(presentation-tests PRIVATE cxx_std_17)
+    target_link_libraries(presentation-tests PRIVATE nlohmann_json::nlohmann_json)
+    add_test(NAME presentation-tests COMMAND presentation-tests)
+endif()
+
+if(WIN32)
+    function(configure_windows_target target)
+        target_compile_features(${target} PRIVATE cxx_std_17)
+        target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX)
+        target_link_libraries(${target} PRIVATE nlohmann_json::nlohmann_json comdlg32 gdi32 user32)
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /utf-8)
+            set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        elseif(MINGW)
+            target_link_options(${target} PRIVATE -static)
+        endif()
+    endfunction()
+
+    add_executable(ChurchfrontScreens WIN32 main.cpp)
+    configure_windows_target(ChurchfrontScreens)
+    if(BUILD_TESTING)
+        add_executable(windows-smoke-test main.cpp)
+        configure_windows_target(windows-smoke-test)
+        target_compile_definitions(windows-smoke-test PRIVATE CUESCREENS_WINDOW_SMOKE_TEST)
+        add_test(NAME windows-smoke-test COMMAND windows-smoke-test)
+        set_tests_properties(windows-smoke-test PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            TIMEOUT 30
+        )
+    endif()
+endif()

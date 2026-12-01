@@ -7,3 +7,6 @@ Release/
 # Blackmagic Desktop Video SDK headers each developer downloads (Vendor/DeckLinkSDK/README.md); never committed.
 Vendor/DeckLinkSDK/include/*
 !Vendor/DeckLinkSDK/include/.gitkeep
+
+# Native Windows build output.
+Windows/build/

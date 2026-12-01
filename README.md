@@ -12,6 +12,27 @@ Made by [Churchfront](https://churchfront.com).
 The signed, notarized app is free with a Churchfront account: [churchfront.com/churchfront-screens](https://churchfront.com/churchfront-screens/).
 It runs on Macs with Apple silicon (M1 or later), macOS 14 or later. Building from source is below.
 
+## Windows preview
+
+The Windows x64 desktop preview opens individual Churchfront Screens presentation JSON files from a Mac
+library's `Presentations` folder. It follows the saved arrangement, skips disabled slides, and sends
+text to a fullscreen output on the selected monitor. The preview covers text playback. Editing, media,
+themes, and hardware outputs still require the Mac app.
+
+Download the native Win32 x64 build from a successful **Windows desktop** workflow run under **Actions**,
+or build it on Windows with CMake and Visual Studio's Desktop development with C++ workload.
+
+```powershell
+cmake -S Windows -B Windows/build -A x64
+cmake --build Windows/build --config Release
+ctest --test-dir Windows/build -C Release --output-on-failure
+```
+
+The unsigned executable is written to `Windows/build/Release/ChurchfrontScreens.exe`. Use **Open presentation**, choose a display,
+and click **Start output**. Click a slide or use the arrow keys to navigate. **Blackout** clears the
+output until toggled again. In the fullscreen window, use the arrow keys to navigate, **B** to toggle
+blackout, or **Esc** to close the output.
+
 ## What it does
 
 - **Services:** songs, sermons, scripture and announcements in a service order, with arrangements, chord charts and

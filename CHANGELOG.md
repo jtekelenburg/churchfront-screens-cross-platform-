@@ -5,6 +5,9 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+- Windows x64 desktop preview for playing text slides from an existing Churchfront Screens presentation.
+
 ### Changed
 - Lyric parsing now lives in a shared Swift package with tests on macOS and Linux.
 
