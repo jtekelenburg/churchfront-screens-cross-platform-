@@ -46,6 +46,10 @@ int main() {
           "Section changes should end a slide and keep the final line even without a newline.");
     int nextID = 0;
     const auto exported = writeTextPresentation(lyrics, [&] { return std::to_string(++nextID); });
+    check(isEditableTextExport(exported), "Windows text exports should reopen for editing.");
+    auto styled = exported;
+    styled["groups"][0]["slides"][0]["elements"][0]["style"] = {{"size", 50}};
+    check(!isEditableTextExport(styled), "Presentations with styled elements should open for playback.");
     const auto& groups = exported.at("groups");
     check(groups.size() == 2 && groups[0].at("slides").size() == 2 && groups[0].at("color").is_object(),
           "Exported groups should contain consecutive slides and the Mac model's required color.");

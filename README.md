@@ -21,7 +21,7 @@ in the preview. You can also copy text and use **Paste slides** or **Ctrl+V** in
 Blank lines start a new slide, and bracketed labels such as `[Chorus]` name sections.
 Use **Save presentation** to save imported or pasted text as Churchfront JSON. Reopen it on Windows
 or place a copy in the Mac library's `Presentations` folder while the Mac app is closed.
-For slides created from text, select a slide and choose **Edit slide**. The output changes when you
+For slides created from text or reopened from a Windows text export, select a slide and choose **Edit slide**. The output changes when you
 choose **Apply text**. The full slide editor, media, themes, and hardware outputs require the Mac app.
 
 Download the native WinUI 3 x64 build from a successful **Windows desktop** workflow run under **Actions**,

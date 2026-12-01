@@ -48,6 +48,16 @@ jobs:
           } finally {
             Get-Content $log
           }
+      - name: Capture the running WinUI operator
+        env:
+          CUESCREENS_WINUI_SMOKE: 1
+          CUESCREENS_WINUI_CAPTURE_READY: ${{ runner.temp }}/winui-capture-ready.txt
+        run: pwsh -NoProfile -File Windows/WinUI/capture-preview.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-screenshot
+          path: Windows/build/windows-ui.png
+          if-no-files-found: error
       - run: cmake --build Windows/build --config Release
       - run: ctest --test-dir Windows/build -C Release --output-on-failure
         env:

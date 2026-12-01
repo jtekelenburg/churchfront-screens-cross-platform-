@@ -108,13 +108,30 @@ public:
     }
 
     void smokeTest() {
-        loadPastedSlides(L"[Verse]\r\nNative WinUI");
+        loadPastedSlides(L"[Welcome]\r\nWelcome to Churchfront\r\nWe’re glad you’re here.\r\n\r\n[Announcement]\r\nService begins shortly.");
         cue(0);
-        if (preview.Text() != L"Native WinUI" || slides.Items().Size() != 1 || !edit.IsEnabled()) {
+        if (preview.Text() != L"Welcome to Churchfront\nWe’re glad you’re here." ||
+            slides.Items().Size() != 2 || !edit.IsEnabled()) {
             throw winrt::hresult_error(E_FAIL, L"The WinUI operator did not render the loaded presentation.");
         }
         smokeStage("Loaded the presentation into the WinUI operator.");
-        ExitProcess(0);
+        wchar_t captureReady[32768]{};
+        const auto length = GetEnvironmentVariableW(L"CUESCREENS_WINUI_CAPTURE_READY", captureReady, 32768);
+        if (length == 0) ExitProcess(0);
+        if (length >= 32768) throw winrt::hresult_error(E_FAIL, L"The screenshot signal path is too long.");
+
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const int width = std::min(960, static_cast<int>(work.right - work.left));
+        const int height = std::min(620, static_cast<int>(work.bottom - work.top));
+        if (!SetWindowPos(show.dialogOwner, HWND_TOPMOST, work.left + (work.right - work.left - width) / 2,
+                          work.top + (work.bottom - work.top - height) / 2, width, height, SWP_SHOWWINDOW)) {
+            winrt::throw_last_error();
+        }
+        std::ofstream ready{std::filesystem::path(captureReady)};
+        ready << "ready\n";
+        ready.close();
+        if (!ready) throw winrt::hresult_error(E_FAIL, L"Could not signal that the screenshot is ready.");
     }
 
     void queueSmokeTest() {

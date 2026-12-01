@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <initializer_list>
 #include <istream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -37,8 +38,7 @@ inline std::string identifier(std::string value) {
     return value;
 }
 
-inline Presentation readPresentation(std::istream& stream) {
-    auto document = nlohmann::json::parse(stream);
+inline Presentation readPresentation(const nlohmann::json& document) {
     const auto& groups = field(document, "groups");
     if (!field(document, "name").is_string() || !groups.is_array()) {
         throw std::runtime_error("Choose a Churchfront Screens presentation JSON file.");
@@ -93,6 +93,36 @@ inline Presentation readPresentation(std::istream& stream) {
 
     if (presentation.slides.empty()) throw std::runtime_error("This presentation has no enabled slides.");
     return presentation;
+}
+
+inline Presentation readPresentation(std::istream& stream) {
+    return readPresentation(nlohmann::json::parse(stream));
+}
+
+inline bool hasExactly(const nlohmann::json& value, std::initializer_list<const char*> keys) {
+    return value.is_object() && value.size() == keys.size() &&
+        std::all_of(keys.begin(), keys.end(), [&](const auto* key) { return value.contains(key); });
+}
+
+inline bool isEditableTextExport(const nlohmann::json& document) {
+    if (!hasExactly(document, {"id", "name", "kind", "groups"}) ||
+        !document["id"].is_string() || !document["name"].is_string() || document["kind"] != "song") return false;
+    const auto& groups = document["groups"];
+    if (!groups.is_array() || groups.empty()) return false;
+    for (const auto& group : groups) {
+        if (!hasExactly(group, {"id", "name", "color", "slides"}) ||
+            !group["id"].is_string() || !group["name"].is_string() ||
+            !group["color"].is_object() || !group["slides"].is_array() || group["slides"].empty()) return false;
+        for (const auto& slide : group["slides"]) {
+            if (!hasExactly(slide, {"id", "label", "elements"}) ||
+                !slide["id"].is_string() || !slide["label"].is_string() ||
+                !slide["elements"].is_array() || slide["elements"].size() != 1) return false;
+            const auto& element = slide["elements"].front();
+            if (!hasExactly(element, {"id", "kind", "text"}) ||
+                !element["id"].is_string() || element["kind"] != "text" || !element["text"].is_string()) return false;
+        }
+    }
+    return true;
 }
 
 inline Presentation readTextPresentation(std::istream& stream, std::string title) {

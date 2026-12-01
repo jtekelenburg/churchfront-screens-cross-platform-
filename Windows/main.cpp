@@ -117,17 +117,22 @@ void installPresentation(Presentation loaded, bool canSave) {
 void loadPresentation(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("Could not read the selected file.");
-    const bool plainText = identifier(path.extension().u8string()) == ".txt";
-    auto loaded = plainText ? readTextPresentation(file, path.stem().u8string()) : readPresentation(file);
-    if (plainText) {
-        for (const auto& slide : loaded.slides) {
-            if (slide.text.find('\0') != std::string::npos || wide(slide.text).empty() ||
-                (!slide.section.empty() && wide(slide.section).empty())) {
-                throw std::runtime_error("Save the text file as UTF-8 and open it again.");
-            }
+    if (identifier(path.extension().u8string()) != ".txt") {
+        auto document = nlohmann::json::parse(file);
+        auto loaded = readPresentation(document);
+        const bool editable = isEditableTextExport(document);
+        installPresentation(std::move(loaded), editable);
+        if (editable) show.savedTextPresentation = std::move(document);
+        return;
+    }
+    auto loaded = readTextPresentation(file, path.stem().u8string());
+    for (const auto& slide : loaded.slides) {
+        if (slide.text.find('\0') != std::string::npos || wide(slide.text).empty() ||
+            (!slide.section.empty() && wide(slide.section).empty())) {
+            throw std::runtime_error("Save the text file as UTF-8 and open it again.");
         }
     }
-    installPresentation(std::move(loaded), plainText);
+    installPresentation(std::move(loaded), true);
 }
 
 std::string utf8(std::wstring_view words) {
@@ -579,6 +584,7 @@ int main() {
     };
     try {
         loadPresentation(L"smoke-presentation.json");
+        require(!show.canSave, "A general Churchfront JSON presentation should open for playback.");
         require(SendMessageW(show.slides, LB_GETCOUNT, 0, 0) == 2 && liveText().empty(),
             "Opening a presentation should populate the list and leave the output blank.");
         click(nextButton);
@@ -647,11 +653,20 @@ int main() {
         }
         loadPresentation(saved);
         require(show.presentation.name == saved.stem().u8string(), "The export filename should become the presentation title.");
-        require(!IsWindowEnabled(GetDlgItem(window, saveButton)), "Opening a JSON file should disable text export.");
+        require(IsWindowEnabled(GetDlgItem(window, saveButton)), "Reopening a Windows text export should allow edits.");
+        require(show.savedTextPresentation.at("id") == originalID, "Reopening should retain the saved document IDs.");
         click(nextButton);
         require(liveText() == L"Caf\u00e9 \U0001f3b5", "Pasted slides should preserve Unicode text.");
         click(nextButton);
         require(liveText() == L"Encore again", "The edited slide should survive saving and reopening.");
+        click(editButton);
+        SetWindowTextW(show.editor, L"Reopened edit");
+        click(editButton);
+        saveTextPresentation(saved);
+        loadPresentation(saved);
+        require(show.savedTextPresentation.at("id") == originalID &&
+                show.presentation.slides[1].text == "Reopened edit",
+            "Editing and saving a reopened presentation should preserve its identity.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);
