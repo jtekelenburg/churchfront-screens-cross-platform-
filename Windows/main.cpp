@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <sstream>
+#include <string_view>
 #ifdef CUESCREENS_WINDOW_SMOKE_TEST
 #include <iostream>
 #endif
@@ -14,7 +16,7 @@
 namespace {
 constexpr wchar_t operatorClass[] = L"ChurchfrontScreensOperator";
 constexpr wchar_t outputClass[] = L"ChurchfrontScreensOutput";
-enum Control { openButton = 100, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton };
+enum Control { openButton = 100, pasteButton, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton };
 
 struct Display {
     HMONITOR handle;
@@ -62,6 +64,21 @@ void cue(int index) {
     updatePlayback();
 }
 
+void installPresentation(Presentation loaded) {
+    show.presentation = std::move(loaded);
+    show.liveSlide = -1;
+    show.blackedOut = false;
+    SendMessageW(show.slides, LB_RESETCONTENT, 0, 0);
+    int position = 1;
+    for (const auto& slide : show.presentation.slides) {
+        const auto name = slide.label.empty() ? slide.section : slide.label;
+        const auto label = std::to_wstring(position++) + L". " + (name.empty() ? L"Slide" : wide(name));
+        SendMessageW(show.slides, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+    }
+    SetWindowTextW(show.status, wide(show.presentation.name + " | Select a slide or press Next.").c_str());
+    updatePlayback();
+}
+
 void loadPresentation(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("Could not read the selected file.");
@@ -75,18 +92,48 @@ void loadPresentation(const std::filesystem::path& path) {
             }
         }
     }
-    show.presentation = std::move(loaded);
-    show.liveSlide = -1;
-    show.blackedOut = false;
-    SendMessageW(show.slides, LB_RESETCONTENT, 0, 0);
-    int position = 1;
-    for (const auto& slide : show.presentation.slides) {
-        const auto name = slide.label.empty() ? slide.section : slide.label;
-        const auto label = std::to_wstring(position++) + L". " + (name.empty() ? L"Slide" : wide(name));
-        SendMessageW(show.slides, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+    installPresentation(std::move(loaded));
+}
+
+void loadPastedSlides(std::wstring_view words) {
+    if (words.empty()) throw std::runtime_error("Copy some text before pasting slides.");
+    if (words.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+        throw std::runtime_error("The clipboard text is too large.");
     }
-    SetWindowTextW(show.status, wide(show.presentation.name + " | Select a slide or press Next.").c_str());
-    updatePlayback();
+    const auto length = static_cast<int>(words.size());
+    const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, words.data(), length, nullptr, 0, nullptr, nullptr);
+    if (bytes <= 0) throw std::runtime_error("The clipboard text could not be read.");
+    std::string text(bytes, '\0');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, words.data(), length, text.data(), bytes, nullptr, nullptr);
+    std::istringstream input(std::move(text));
+    installPresentation(readTextPresentation(input, "Pasted slides"));
+}
+
+std::wstring readClipboardText(HWND owner) {
+    if (!OpenClipboard(owner)) throw std::runtime_error("The clipboard is busy. Try pasting again.");
+    struct ClipboardCloser { ~ClipboardCloser() { CloseClipboard(); } } clipboardCloser;
+
+    const auto data = GetClipboardData(CF_UNICODETEXT);
+    if (!data) throw std::runtime_error("Copy some text before pasting slides.");
+    const auto* words = static_cast<const wchar_t*>(GlobalLock(data));
+    if (!words) throw std::runtime_error("The clipboard text could not be read.");
+    struct ClipboardUnlocker {
+        HGLOBAL data;
+        ~ClipboardUnlocker() { GlobalUnlock(data); }
+    } clipboardUnlocker{data};
+
+    const auto* end = words + GlobalSize(data) / sizeof(wchar_t);
+    const auto* terminator = std::find(words, end, L'\0');
+    if (terminator == end) throw std::runtime_error("The clipboard text could not be read.");
+    return std::wstring(words, terminator);
+}
+
+void pasteSlides() {
+    try {
+        loadPastedSlides(readClipboardText(show.operatorWindow));
+    } catch (const std::exception& error) {
+        SetWindowTextW(show.status, wide(error.what()).c_str());
+    }
 }
 
 void openPresentation() {
@@ -240,7 +287,8 @@ void layout(HWND window, int width, int height) {
     const int column = std::max(170, width / 4);
     const int right = column + 32;
     MoveWindow(GetDlgItem(window, openButton), 16, 16, column, 30, TRUE);
-    MoveWindow(show.slides, 16, 56, column, height - 72, TRUE);
+    MoveWindow(GetDlgItem(window, pasteButton), 16, 54, column, 30, TRUE);
+    MoveWindow(show.slides, 16, 96, column, height - 112, TRUE);
     MoveWindow(show.displays, right, 16, width - right - 146, 240, TRUE);
     MoveWindow(show.outputToggle, width - 130, 16, 114, 30, TRUE);
     MoveWindow(show.status, right, 56, width - right - 16, 32, TRUE);
@@ -255,6 +303,7 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
     case WM_CREATE:
         show.operatorWindow = window;
         control(window, L"BUTTON", L"Open presentation…", WS_TABSTOP, openButton);
+        control(window, L"BUTTON", L"Paste slides", WS_TABSTOP, pasteButton);
         show.slides = control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, slideList);
         show.displays = control(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, displayPicker);
         show.outputToggle = control(window, L"BUTTON", L"Start output", WS_TABSTOP, outputButton);
@@ -277,6 +326,7 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case openButton: openPresentation(); break;
+        case pasteButton: pasteSlides(); break;
         case slideList:
             if (HIWORD(wParam) == LBN_SELCHANGE) cue(static_cast<int>(SendMessageW(show.slides, LB_GETCURSEL, 0, 0)));
             break;
@@ -362,6 +412,11 @@ int main() {
             "Opening a text file should replace the previous presentation and clear its live slide.");
         click(nextButton);
         require(liveText() == L"First line\nSecond line", "Lines in the same stanza should appear on one slide.");
+        loadPastedSlides(L"[Verse]\r\nCaf\u00e9 \U0001f3b5\r\n\r\n[Chorus]\r\nEncore");
+        require(SendMessageW(show.slides, LB_GETCOUNT, 0, 0) == 2 && liveText().empty(),
+            "Pasting should load slides without taking one live.");
+        click(nextButton);
+        require(liveText() == L"Caf\u00e9 \U0001f3b5", "Pasted slides should preserve Unicode text.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);
@@ -379,8 +434,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int command) {
     MSG event{};
     BOOL result;
     while ((result = GetMessageW(&event, nullptr, 0, 0)) > 0) {
-        if (event.message == WM_KEYDOWN && event.hwnd != show.displays &&
-            (event.hwnd == window || IsChild(window, event.hwnd)) &&
+        const bool operatorKey = event.message == WM_KEYDOWN &&
+            (event.hwnd == window || IsChild(window, event.hwnd));
+        if (operatorKey && event.wParam == 'V' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            if (!(event.lParam & (1L << 30))) pasteSlides();
+            continue;
+        }
+        if (operatorKey && event.hwnd != show.displays &&
             (event.wParam == VK_LEFT || event.wParam == VK_RIGHT)) {
             cue(show.liveSlide + (event.wParam == VK_RIGHT ? 1 : -1));
             continue;

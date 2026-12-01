@@ -17,7 +17,8 @@ It runs on Macs with Apple silicon (M1 or later), macOS 14 or later. Building fr
 The Windows x64 desktop preview sends text slides to a fullscreen output on the selected monitor.
 Open a Churchfront Screens JSON presentation from a Mac library's `Presentations` folder to use its
 saved arrangement and enabled slides. To create slides on Windows, save a UTF-8 `.txt` file and open it
-in the preview. Blank lines start a new slide, and bracketed labels such as `[Chorus]` name sections.
+in the preview. You can also copy text and use **Paste slides** or **Ctrl+V** in the operator window.
+Blank lines start a new slide, and bracketed labels such as `[Chorus]` name sections.
 The slide editor, media, themes, and hardware outputs still require the Mac app.
 
 Download the native Win32 x64 build from a successful **Windows desktop** workflow run under **Actions**,
