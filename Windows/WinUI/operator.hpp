@@ -258,13 +258,6 @@ void refreshWinUI() {
 }
 
 struct ScreensApplication : xaml::ApplicationT<ScreensApplication> {
-    ScreensApplication() {
-        smokeStage("Initializing WinUI control resources.");
-        xaml::ResourceDictionary resources;
-        resources.MergedDictionaries().Append(controls::XamlControlsResources());
-        Resources(resources);
-    }
-
     void OnLaunched(xaml::LaunchActivatedEventArgs const&) {
         try {
             smokeStage("WinUI OnLaunched.");
