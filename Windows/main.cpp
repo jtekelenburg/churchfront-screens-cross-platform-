@@ -65,7 +65,16 @@ void cue(int index) {
 void loadPresentation(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("Could not read the selected file.");
-    auto loaded = readPresentation(file);
+    const bool plainText = identifier(path.extension().u8string()) == ".txt";
+    auto loaded = plainText ? readTextPresentation(file, path.stem().u8string()) : readPresentation(file);
+    if (plainText) {
+        for (const auto& slide : loaded.slides) {
+            if (slide.text.find('\0') != std::string::npos || wide(slide.text).empty() ||
+                (!slide.section.empty() && wide(slide.section).empty())) {
+                throw std::runtime_error("Save the text file as UTF-8 and open it again.");
+            }
+        }
+    }
     show.presentation = std::move(loaded);
     show.liveSlide = -1;
     show.blackedOut = false;
@@ -85,7 +94,9 @@ void openPresentation() {
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = show.operatorWindow;
-    dialog.lpstrFilter = L"Churchfront presentation (*.json)\0*.json\0";
+    dialog.lpstrFilter = L"Presentation files (*.json; *.txt)\0*.json;*.txt\0"
+                         L"Churchfront presentations (*.json)\0*.json\0"
+                         L"Plain-text slides (*.txt)\0*.txt\0";
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = static_cast<DWORD>(path.size());
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -346,6 +357,11 @@ int main() {
         require(UpdateWindow(show.outputWindow), "The output window should process its pending paint.");
         SendMessageW(show.outputWindow, WM_KEYDOWN, VK_ESCAPE, 0);
         require(!show.outputWindow && IsWindowEnabled(show.displays), "Escape should close output and release display selection.");
+        loadPresentation(L"smoke-slides.txt");
+        require(SendMessageW(show.slides, LB_GETCOUNT, 0, 0) == 2 && liveText().empty(),
+            "Opening a text file should replace the previous presentation and clear its live slide.");
+        click(nextButton);
+        require(liveText() == L"First line\nSecond line", "Lines in the same stanza should appear on one slide.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);

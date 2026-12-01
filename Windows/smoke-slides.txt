@@ -1,0 +1,6 @@
+[Verse]
+First line
+Second line
+
+[Chorus]
+Third line

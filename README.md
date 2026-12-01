@@ -14,10 +14,11 @@ It runs on Macs with Apple silicon (M1 or later), macOS 14 or later. Building fr
 
 ## Windows preview
 
-The Windows x64 desktop preview opens individual Churchfront Screens presentation JSON files from a Mac
-library's `Presentations` folder. It follows the saved arrangement, skips disabled slides, and sends
-text to a fullscreen output on the selected monitor. The preview covers text playback. Editing, media,
-themes, and hardware outputs still require the Mac app.
+The Windows x64 desktop preview sends text slides to a fullscreen output on the selected monitor.
+Open a Churchfront Screens JSON presentation from a Mac library's `Presentations` folder to use its
+saved arrangement and enabled slides. To create slides on Windows, save a UTF-8 `.txt` file and open it
+in the preview. Blank lines start a new slide, and bracketed labels such as `[Chorus]` name sections.
+The slide editor, media, themes, and hardware outputs still require the Mac app.
 
 Download the native Win32 x64 build from a successful **Windows desktop** workflow run under **Actions**,
 or build it on Windows with CMake and Visual Studio's Desktop development with C++ workload.

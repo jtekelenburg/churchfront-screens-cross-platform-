@@ -34,6 +34,22 @@ int main() {
         readPresentation(empty);
         check(false, "An empty presentation should produce an error.");
     } catch (const std::runtime_error&) {
-        std::cout << "Presentation tests passed.\n";
+        // Empty presentations are rejected.
     }
+
+    std::istringstream text("\xEF\xBB\xBF[Verse]\r\n First \r\nSecond\r\n \t\r\nThird\r\n[Chorus]\r\nRefrain");
+    const auto lyrics = readTextPresentation(text, "Lyrics");
+    check(lyrics.name == "Lyrics" && lyrics.slides.size() == 3, "Text filenames and paragraph breaks should be preserved.");
+    check(lyrics.slides[0].section == "Verse" && lyrics.slides[0].text == "First\nSecond",
+          "UTF-8 BOMs, CRLF endings, and bracketed sections should be recognized.");
+    check(lyrics.slides[1].text == "Third" && lyrics.slides[2].section == "Chorus" && lyrics.slides[2].text == "Refrain",
+          "Section changes should end a slide and keep the final line even without a newline.");
+    std::istringstream emptyText("[Verse]\r\n\r\n");
+    try {
+        readTextPresentation(emptyText, "Empty");
+        check(false, "A text file with only section headings should produce an error.");
+    } catch (const std::runtime_error&) {
+        // Empty presentations are rejected.
+    }
+    std::cout << "Presentation tests passed.\n";
 }

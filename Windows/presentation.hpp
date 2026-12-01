@@ -94,3 +94,39 @@ inline Presentation readPresentation(std::istream& stream) {
     if (presentation.slides.empty()) throw std::runtime_error("This presentation has no enabled slides.");
     return presentation;
 }
+
+inline Presentation readTextPresentation(std::istream& stream, std::string title) {
+    Presentation presentation{std::move(title), {}};
+    std::string section;
+    std::string slide;
+    const auto flushSlide = [&] {
+        if (slide.empty()) return;
+        presentation.slides.push_back({section, {}, std::move(slide)});
+        slide.clear();
+    };
+
+    std::string line;
+    bool firstLine = true;
+    while (std::getline(stream, line)) {
+        if (firstLine && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
+        firstLine = false;
+        const auto start = line.find_first_not_of(" \t\r");
+        if (start == std::string::npos) {
+            flushSlide();
+            continue;
+        }
+        const auto end = line.find_last_not_of(" \t\r");
+        auto words = line.substr(start, end - start + 1);
+        if (words.size() > 2 && words.front() == '[' && words.back() == ']') {
+            flushSlide();
+            section = words.substr(1, words.size() - 2);
+        } else {
+            if (!slide.empty()) slide += '\n';
+            slide += words;
+        }
+    }
+    if (stream.bad()) throw std::runtime_error("Could not read the selected text file.");
+    flushSlide();
+    if (presentation.slides.empty()) throw std::runtime_error("The text file contains no slides.");
+    return presentation;
+}
