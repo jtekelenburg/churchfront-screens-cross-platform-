@@ -32,7 +32,7 @@ enum WindowsExportSelfTest {
         }
         let slides = presentation.ordered()
         guard slides.map(\.group.name) == ["Verse", "Chorus"],
-              slides.map(\.slide.plainText) == ["Café 🎵", "Encore"] else {
+              slides.map(\.slide.plainText) == ["Café 🎵", "Encore again"] else {
             throw Failure("The library did not preserve section order and slide text.")
         }
     }

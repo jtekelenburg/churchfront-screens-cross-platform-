@@ -17,7 +17,7 @@
 namespace {
 constexpr wchar_t operatorClass[] = L"ChurchfrontScreensOperator";
 constexpr wchar_t outputClass[] = L"ChurchfrontScreensOutput";
-enum Control { openButton = 100, pasteButton, saveButton, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton };
+enum Control { openButton = 100, pasteButton, saveButton, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton, editButton, cancelEditButton };
 
 struct Display {
     HMONITOR handle;
@@ -28,11 +28,13 @@ struct Display {
 struct Show {
     HINSTANCE instance{};
     HWND operatorWindow{}, outputWindow{}, slides{}, displays{}, outputToggle{}, previous{}, next{}, blackout{}, status{}, preview{};
+    HWND editor{}, edit{}, cancelEdit{};
     std::vector<Display> monitors;
     Presentation presentation;
     bool canSave = false;
     nlohmann::json savedTextPresentation;
     int liveSlide = -1;
+    bool editing = false;
     bool blackedOut = false;
 } show;
 
@@ -54,15 +56,20 @@ void updatePlayback() {
     const auto text = liveText();
     SetWindowTextW(show.preview, text.c_str());
     SendMessageW(show.slides, LB_SETCURSEL, show.liveSlide, 0);
-    EnableWindow(show.previous, show.liveSlide > 0);
-    EnableWindow(show.next, show.liveSlide + 1 < static_cast<int>(show.presentation.slides.size()));
+    EnableWindow(show.previous, !show.editing && show.liveSlide > 0);
+    EnableWindow(show.slides, !show.editing);
+    EnableWindow(GetDlgItem(show.operatorWindow, openButton), !show.editing);
+    EnableWindow(GetDlgItem(show.operatorWindow, pasteButton), !show.editing);
+    EnableWindow(GetDlgItem(show.operatorWindow, saveButton), !show.editing && show.canSave);
+    EnableWindow(show.edit, show.canSave && show.liveSlide >= 0);
+    EnableWindow(show.next, !show.editing && show.liveSlide + 1 < static_cast<int>(show.presentation.slides.size()));
     EnableWindow(show.blackout, !show.presentation.slides.empty());
     SetWindowTextW(show.blackout, show.blackedOut ? L"Restore output" : L"Blackout");
     if (show.outputWindow) InvalidateRect(show.outputWindow, nullptr, FALSE);
 }
 
 void cue(int index) {
-    if (index < 0 || index >= static_cast<int>(show.presentation.slides.size())) return;
+    if (show.editing || index < 0 || index >= static_cast<int>(show.presentation.slides.size())) return;
     show.liveSlide = index;
     updatePlayback();
 }
@@ -70,7 +77,6 @@ void cue(int index) {
 void installPresentation(Presentation loaded, bool canSave) {
     show.canSave = canSave;
     show.savedTextPresentation = nullptr;
-    EnableWindow(GetDlgItem(show.operatorWindow, saveButton), canSave);
     show.presentation = std::move(loaded);
     show.liveSlide = -1;
     show.blackedOut = false;
@@ -101,16 +107,22 @@ void loadPresentation(const std::filesystem::path& path) {
     installPresentation(std::move(loaded), plainText);
 }
 
-void loadPastedSlides(std::wstring_view words) {
-    if (words.empty()) throw std::runtime_error("Copy some text before pasting slides.");
+std::string utf8(std::wstring_view words) {
+    if (words.empty()) return {};
     if (words.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
-        throw std::runtime_error("The clipboard text is too large.");
+        throw std::runtime_error("The text is too large.");
     }
     const auto length = static_cast<int>(words.size());
     const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, words.data(), length, nullptr, 0, nullptr, nullptr);
-    if (bytes <= 0) throw std::runtime_error("The clipboard text could not be read.");
+    if (bytes <= 0) throw std::runtime_error("The text contains invalid Unicode.");
     std::string text(bytes, '\0');
     WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, words.data(), length, text.data(), bytes, nullptr, nullptr);
+    return text;
+}
+
+void loadPastedSlides(std::wstring_view words) {
+    if (words.empty()) throw std::runtime_error("Copy some text before pasting slides.");
+    auto text = utf8(words);
     std::istringstream input(std::move(text));
     installPresentation(readTextPresentation(input, "Pasted slides"), true);
 }
@@ -171,6 +183,39 @@ std::string makeGuid() {
     return std::string(text + 1, text + 37);
 }
 
+void toggleSlideEditor(bool editing) {
+    show.editing = editing;
+    ShowWindow(show.preview, editing ? SW_HIDE : SW_SHOW);
+    ShowWindow(show.editor, editing ? SW_SHOW : SW_HIDE);
+    ShowWindow(show.cancelEdit, editing ? SW_SHOW : SW_HIDE);
+    SetWindowTextW(show.edit, editing ? L"Apply text" : L"Edit slide…");
+    if (editing) SetFocus(show.editor);
+    else SetFocus(show.edit);
+    updatePlayback();
+}
+
+void editSlide() {
+    if (!show.canSave || show.liveSlide < 0) return;
+    auto& slide = show.presentation.slides[show.liveSlide];
+    if (!show.editing) {
+        auto text = wide(slide.text);
+        for (size_t i = 0; (i = text.find(L'\n', i)) != std::wstring::npos; i += 2) {
+            text.insert(i, 1, L'\r');
+        }
+        SetWindowTextW(show.editor, text.c_str());
+        toggleSlideEditor(true);
+        return;
+    }
+    const int length = GetWindowTextLengthW(show.editor);
+    std::wstring draft(static_cast<size_t>(length) + 1, L'\0');
+    draft.resize(GetWindowTextW(show.editor, draft.data(), length + 1));
+    auto text = utf8(draft);
+    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+    slide.text = std::move(text);
+    toggleSlideEditor(false);
+    SetWindowTextW(show.status, L"Slide text applied.");
+}
+
 void saveTextPresentation(const std::filesystem::path& destination) {
     if (!show.canSave) return;
     if (identifier(destination.extension().u8string()) != ".json") {
@@ -178,6 +223,12 @@ void saveTextPresentation(const std::filesystem::path& destination) {
     }
     if (show.savedTextPresentation.is_null()) {
         show.savedTextPresentation = writeTextPresentation(show.presentation, makeGuid);
+    }
+    size_t index = 0;
+    for (auto& group : show.savedTextPresentation.at("groups")) {
+        for (auto& slide : group.at("slides")) {
+            slide.at("elements").front()["text"] = show.presentation.slides[index++].text;
+        }
     }
     show.savedTextPresentation["name"] = destination.stem().u8string();
     const auto contents = show.savedTextPresentation.dump(2);
@@ -351,8 +402,11 @@ void layout(HWND window, int width, int height) {
     MoveWindow(show.slides, 16, 134, column, height - 150, TRUE);
     MoveWindow(show.displays, right, 16, width - right - 146, 240, TRUE);
     MoveWindow(show.outputToggle, width - 130, 16, 114, 30, TRUE);
-    MoveWindow(show.status, right, 56, width - right - 16, 32, TRUE);
+    MoveWindow(show.status, right, 56, width - right - 226, 32, TRUE);
+    MoveWindow(show.edit, width - 218, 56, 116, 28, TRUE);
+    MoveWindow(show.cancelEdit, width - 94, 56, 78, 28, TRUE);
     MoveWindow(show.preview, right, 92, width - right - 16, height - 152, TRUE);
+    MoveWindow(show.editor, right, 92, width - right - 16, height - 152, TRUE);
     MoveWindow(show.previous, right, height - 46, 85, 30, TRUE);
     MoveWindow(show.next, right + 94, height - 46, 85, 30, TRUE);
     MoveWindow(show.blackout, right + 188, height - 46, 122, 30, TRUE);
@@ -370,6 +424,12 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
         show.outputToggle = control(window, L"BUTTON", L"Start output", WS_TABSTOP, outputButton);
         show.status = control(window, L"STATIC", L"Open a presentation to begin.", SS_LEFT);
         show.preview = control(window, L"STATIC", L"", WS_BORDER | SS_CENTER | SS_NOPREFIX);
+        show.editor = control(window, L"EDIT", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN);
+        ShowWindow(show.editor, SW_HIDE);
+        SendMessageW(show.editor, EM_SETLIMITTEXT, 0x7ffffffe, 0);
+        show.edit = control(window, L"BUTTON", L"Edit slide…", WS_TABSTOP, editButton);
+        show.cancelEdit = control(window, L"BUTTON", L"Cancel", WS_TABSTOP, cancelEditButton);
+        ShowWindow(show.cancelEdit, SW_HIDE);
         show.previous = control(window, L"BUTTON", L"Previous", WS_TABSTOP, previousButton);
         show.next = control(window, L"BUTTON", L"Next", WS_TABSTOP, nextButton);
         show.blackout = control(window, L"BUTTON", L"Blackout", WS_TABSTOP, blackoutButton);
@@ -389,6 +449,13 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
         case openButton: openPresentation(); break;
         case pasteButton: pasteSlides(); break;
         case saveButton: savePresentation(); break;
+        case editButton:
+            try { editSlide(); }
+            catch (const std::exception& error) { SetWindowTextW(show.status, wide(error.what()).c_str()); }
+            break;
+        case cancelEditButton:
+            if (show.editing) toggleSlideEditor(false);
+            break;
         case slideList:
             if (HIWORD(wParam) == LBN_SELCHANGE) cue(static_cast<int>(SendMessageW(show.slides, LB_GETCURSEL, 0, 0)));
             break;
@@ -474,6 +541,15 @@ int main() {
             "Opening a text file should replace the previous presentation and clear its live slide.");
         click(nextButton);
         require(liveText() == L"First line\nSecond line", "Lines in the same stanza should appear on one slide.");
+        click(editButton);
+        SetWindowTextW(show.editor, L"Unapplied");
+        require(liveText() == L"First line\nSecond line", "Editing should preserve the live text until Apply.");
+        click(cancelEditButton);
+        require(!show.editing && liveText() == L"First line\nSecond line", "Cancel should discard the draft.");
+        click(editButton);
+        SetWindowTextW(show.editor, L"Revised\r\nText");
+        click(editButton);
+        require(!show.editing && liveText() == L"Revised\nText", "Apply should update the slide and normalize line endings.");
         loadPastedSlides(L"[Verse]\r\nCaf\u00e9 \U0001f3b5\r\n\r\n[Chorus]\r\nEncore");
         require(SendMessageW(show.slides, LB_GETCOUNT, 0, 0) == 2 && liveText().empty(),
             "Pasting should load slides without taking one live.");
@@ -484,6 +560,13 @@ int main() {
             ~SavedFile() { DeleteFileW(path.c_str()); }
         } savedFile{saved};
         saveTextPresentation(saved);
+        const auto originalID = show.savedTextPresentation.at("id");
+        cue(1);
+        click(editButton);
+        SetWindowTextW(show.editor, L"Encore again");
+        click(editButton);
+        saveTextPresentation(saved);
+        require(show.savedTextPresentation.at("id") == originalID, "Saving edited text should preserve the presentation ID.");
         wchar_t samplePath[32768]{};
         const auto sampleLength = GetEnvironmentVariableW(L"CUESCREENS_WINDOWS_EXPORT_SAMPLE", samplePath, 32768);
         if (sampleLength > 0) {
@@ -495,6 +578,8 @@ int main() {
         require(!IsWindowEnabled(GetDlgItem(window, saveButton)), "Opening a JSON file should disable text export.");
         click(nextButton);
         require(liveText() == L"Caf\u00e9 \U0001f3b5", "Pasted slides should preserve Unicode text.");
+        click(nextButton);
+        require(liveText() == L"Encore again", "The edited slide should survive saving and reopening.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);
@@ -514,11 +599,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int command) {
     while ((result = GetMessageW(&event, nullptr, 0, 0)) > 0) {
         const bool operatorKey = event.message == WM_KEYDOWN &&
             (event.hwnd == window || IsChild(window, event.hwnd));
-        if (operatorKey && event.wParam == 'V' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+        if (operatorKey && show.editing && event.wParam == VK_ESCAPE) {
+            toggleSlideEditor(false);
+            continue;
+        }
+        if (operatorKey && !show.editing && event.wParam == 'V' && (GetKeyState(VK_CONTROL) & 0x8000)) {
             if (!(event.lParam & (1L << 30))) pasteSlides();
             continue;
         }
-        if (operatorKey && event.hwnd != show.displays &&
+        if (operatorKey && !show.editing && event.hwnd != show.displays &&
             (event.wParam == VK_LEFT || event.wParam == VK_RIGHT)) {
             cue(show.liveSlide + (event.wParam == VK_RIGHT ? 1 : -1));
             continue;
