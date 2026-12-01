@@ -54,6 +54,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <Manifest Include="app.manifest" />
     <ClCompile Include="..\main.cpp" />
     <ClInclude Include="operator.hpp" />
   </ItemGroup>

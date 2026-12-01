@@ -258,10 +258,16 @@ void refreshWinUI() {
 }
 
 struct ScreensApplication : xaml::ApplicationT<ScreensApplication> {
+    ScreensApplication() {
+        smokeStage("Initializing WinUI control resources.");
+        xaml::ResourceDictionary resources;
+        resources.MergedDictionaries().Append(controls::XamlControlsResources());
+        Resources(resources);
+    }
+
     void OnLaunched(xaml::LaunchActivatedEventArgs const&) {
         try {
             smokeStage("WinUI OnLaunched.");
-            Resources().MergedDictionaries().Append(controls::XamlControlsResources());
             operatorView = std::make_unique<OperatorView>(GetModuleHandleW(nullptr));
             if (runningSmokeTest()) operatorView->queueSmokeTest();
         } catch (winrt::hresult_error const& error) {
