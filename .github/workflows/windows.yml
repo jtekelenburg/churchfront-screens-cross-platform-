@@ -32,10 +32,9 @@ jobs:
       - uses: microsoft/setup-msbuild@v2
       - name: Build native WinUI operator
         run: msbuild Windows/WinUI/ChurchfrontScreens.vcxproj -restore -m -p:Configuration=Release -p:Platform=x64
-      - name: Launch WinUI and capture the operator
+      - name: Launch WinUI and load a test presentation
         env:
           CUESCREENS_WINUI_SMOKE: 1
-          CUESCREENS_WINUI_CAPTURE: ${{ github.workspace }}/Windows/build/windows-ui.bmp
         run: |
           $log = Join-Path $env:RUNNER_TEMP 'winui-stderr.log'
           $folder = (Resolve-Path Windows/build/winui).Path
@@ -49,20 +48,6 @@ jobs:
           } finally {
             Get-Content $log
           }
-      - name: Convert the WinUI screenshot to PNG
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          $image = [System.Drawing.Image]::FromFile((Resolve-Path 'Windows/build/windows-ui.bmp').Path)
-          try {
-            $image.Save((Join-Path $PWD 'Windows/build/windows-ui.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-          } finally {
-            $image.Dispose()
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-ui-screenshot
-          path: Windows/build/windows-ui.png
-          if-no-files-found: error
       - run: cmake --build Windows/build --config Release
       - run: ctest --test-dir Windows/build -C Release --output-on-failure
         env:
@@ -84,6 +69,16 @@ jobs:
         with:
           name: churchfront-screens-windows-x64
           path: Windows/build/artifact/
+          if-no-files-found: error
+      - name: Capture the running WinUI operator
+        env:
+          CUESCREENS_WINUI_SMOKE: 1
+          CUESCREENS_WINUI_CAPTURE: ${{ runner.temp }}/winui-capture-window.txt
+        run: pwsh -NoProfile -File Windows/WinUI/capture-preview.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-screenshot
+          path: Windows/build/windows-ui.png
           if-no-files-found: error
 
   mac-import:

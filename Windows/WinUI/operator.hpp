@@ -128,48 +128,10 @@ public:
                           work.top + (work.bottom - work.top - height) / 2, width, height, SWP_SHOWWINDOW)) {
             winrt::throw_last_error();
         }
-        captureOperator(std::filesystem::path(capturePath));
-    }
-
-    winrt::fire_and_forget captureOperator(std::filesystem::path destination) {
-        try {
-            const auto content = window.Content().as<controls::Grid>();
-            const auto background = content.ActualTheme() == xaml::ElementTheme::Dark
-                ? winrt::Windows::UI::Color{255, 32, 32, 32} : winrt::Windows::UI::Color{255, 249, 249, 249};
-            content.Background(xaml::Media::SolidColorBrush(background));
-            content.UpdateLayout();
-            xaml::Media::Imaging::RenderTargetBitmap bitmap;
-            co_await bitmap.RenderAsync(content);
-            const auto width = bitmap.PixelWidth();
-            const auto height = bitmap.PixelHeight();
-            const auto buffer = co_await bitmap.GetPixelsAsync();
-            byte* pixels = nullptr;
-            winrt::check_hresult(buffer.as<::Windows::Storage::Streams::IBufferByteAccess>()->Buffer(&pixels));
-            const auto bytes = static_cast<DWORD>(width * height * 4);
-            if (width <= 0 || height <= 0 || !pixels || buffer.Length() < bytes) {
-                throw winrt::hresult_error(E_FAIL, L"WinUI returned an empty screenshot.");
-            }
-
-            BITMAPFILEHEADER fileHeader{};
-            fileHeader.bfType = 0x4d42;
-            fileHeader.bfOffBits = sizeof(fileHeader) + sizeof(BITMAPINFOHEADER);
-            fileHeader.bfSize = fileHeader.bfOffBits + bytes;
-            BITMAPINFOHEADER bitmapHeader{};
-            bitmapHeader.biSize = sizeof(bitmapHeader);
-            bitmapHeader.biWidth = width;
-            bitmapHeader.biHeight = -height;
-            bitmapHeader.biPlanes = 1;
-            bitmapHeader.biBitCount = 32;
-            std::ofstream file(destination, std::ios::binary);
-            file.write(reinterpret_cast<const char*>(&fileHeader), sizeof(fileHeader));
-            file.write(reinterpret_cast<const char*>(&bitmapHeader), sizeof(bitmapHeader));
-            file.write(reinterpret_cast<const char*>(pixels), bytes);
-            file.close();
-            if (!file) throw winrt::hresult_error(E_FAIL, L"Could not write the WinUI screenshot.");
-            ExitProcess(0);
-        } catch (winrt::hresult_error const& error) {
-            reportWinUIError(error);
-        }
+        std::ofstream signal{std::filesystem::path(capturePath)};
+        signal << reinterpret_cast<uintptr_t>(show.dialogOwner) << '\n';
+        signal.close();
+        if (!signal) throw winrt::hresult_error(E_FAIL, L"Could not signal that the WinUI window is ready.");
     }
 
     void queueSmokeTest() {
@@ -367,6 +329,13 @@ struct ScreensApplication : xaml::ApplicationT<ScreensApplication> {
     void OnLaunched(xaml::LaunchActivatedEventArgs const&) {
         try {
             smokeStage("WinUI OnLaunched.");
+            if (runningSmokeTest()) {
+                UnhandledException([](auto&&, xaml::UnhandledExceptionEventArgs const& error) {
+                    const auto message = winrt::to_string(error.Message());
+                    smokeStage(message.c_str());
+                    ExitProcess(1);
+                });
+            }
             operatorView = std::make_unique<OperatorView>(GetModuleHandleW(nullptr));
             if (runningSmokeTest()) operatorView->queueSmokeTest();
         } catch (winrt::hresult_error const& error) {
