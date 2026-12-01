@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <commdlg.h>
+#include <objbase.h>
 
 #include <filesystem>
 #include <fstream>
@@ -16,7 +17,7 @@
 namespace {
 constexpr wchar_t operatorClass[] = L"ChurchfrontScreensOperator";
 constexpr wchar_t outputClass[] = L"ChurchfrontScreensOutput";
-enum Control { openButton = 100, pasteButton, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton };
+enum Control { openButton = 100, pasteButton, saveButton, slideList, displayPicker, outputButton, previousButton, nextButton, blackoutButton };
 
 struct Display {
     HMONITOR handle;
@@ -29,6 +30,8 @@ struct Show {
     HWND operatorWindow{}, outputWindow{}, slides{}, displays{}, outputToggle{}, previous{}, next{}, blackout{}, status{}, preview{};
     std::vector<Display> monitors;
     Presentation presentation;
+    bool canSave = false;
+    nlohmann::json savedTextPresentation;
     int liveSlide = -1;
     bool blackedOut = false;
 } show;
@@ -64,7 +67,10 @@ void cue(int index) {
     updatePlayback();
 }
 
-void installPresentation(Presentation loaded) {
+void installPresentation(Presentation loaded, bool canSave) {
+    show.canSave = canSave;
+    show.savedTextPresentation = nullptr;
+    EnableWindow(GetDlgItem(show.operatorWindow, saveButton), canSave);
     show.presentation = std::move(loaded);
     show.liveSlide = -1;
     show.blackedOut = false;
@@ -92,7 +98,7 @@ void loadPresentation(const std::filesystem::path& path) {
             }
         }
     }
-    installPresentation(std::move(loaded));
+    installPresentation(std::move(loaded), plainText);
 }
 
 void loadPastedSlides(std::wstring_view words) {
@@ -106,7 +112,7 @@ void loadPastedSlides(std::wstring_view words) {
     std::string text(bytes, '\0');
     WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, words.data(), length, text.data(), bytes, nullptr, nullptr);
     std::istringstream input(std::move(text));
-    installPresentation(readTextPresentation(input, "Pasted slides"));
+    installPresentation(readTextPresentation(input, "Pasted slides"), true);
 }
 
 std::wstring readClipboardText(HWND owner) {
@@ -153,6 +159,59 @@ void openPresentation() {
         loadPresentation(std::filesystem::path(path.c_str()));
     } catch (const std::exception& error) {
         MessageBoxW(show.operatorWindow, wide(error.what()).c_str(), L"Could not open presentation", MB_OK | MB_ICONWARNING);
+    }
+}
+
+std::string makeGuid() {
+    GUID guid{};
+    wchar_t text[39]{};
+    if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, text, 39)) {
+        throw std::runtime_error("Could not create a presentation ID.");
+    }
+    return std::string(text + 1, text + 37);
+}
+
+void saveTextPresentation(const std::filesystem::path& destination) {
+    if (!show.canSave) return;
+    if (identifier(destination.extension().u8string()) != ".json") {
+        throw std::runtime_error("Use the .json extension for a Churchfront presentation.");
+    }
+    if (show.savedTextPresentation.is_null()) {
+        show.savedTextPresentation = writeTextPresentation(show.presentation, makeGuid);
+    }
+    show.savedTextPresentation["name"] = destination.stem().u8string();
+    const auto contents = show.savedTextPresentation.dump(2);
+    const auto temporary = destination.parent_path() / (L".churchfront-" + wide(makeGuid()) + L".tmp");
+    try {
+        std::ofstream file(temporary, std::ios::binary);
+        file << contents << '\n';
+        file.close();
+        if (!file || !MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            throw std::runtime_error("Could not save the presentation to the selected location.");
+        }
+    } catch (...) {
+        DeleteFileW(temporary.c_str());
+        throw;
+    }
+}
+
+void savePresentation() {
+    if (!show.canSave) return;
+    std::wstring path(32768, L'\0');
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = show.operatorWindow;
+    dialog.lpstrFilter = L"Churchfront presentations (*.json)\0*.json\0";
+    dialog.lpstrFile = path.data();
+    dialog.nMaxFile = static_cast<DWORD>(path.size());
+    dialog.lpstrDefExt = L"json";
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&dialog)) return;
+    try {
+        saveTextPresentation(std::filesystem::path(path.c_str()));
+        SetWindowTextW(show.status, L"Presentation saved.");
+    } catch (const std::exception& error) {
+        SetWindowTextW(show.status, wide(error.what()).c_str());
     }
 }
 
@@ -288,7 +347,8 @@ void layout(HWND window, int width, int height) {
     const int right = column + 32;
     MoveWindow(GetDlgItem(window, openButton), 16, 16, column, 30, TRUE);
     MoveWindow(GetDlgItem(window, pasteButton), 16, 54, column, 30, TRUE);
-    MoveWindow(show.slides, 16, 96, column, height - 112, TRUE);
+    MoveWindow(GetDlgItem(window, saveButton), 16, 92, column, 30, TRUE);
+    MoveWindow(show.slides, 16, 134, column, height - 150, TRUE);
     MoveWindow(show.displays, right, 16, width - right - 146, 240, TRUE);
     MoveWindow(show.outputToggle, width - 130, 16, 114, 30, TRUE);
     MoveWindow(show.status, right, 56, width - right - 16, 32, TRUE);
@@ -304,6 +364,7 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
         show.operatorWindow = window;
         control(window, L"BUTTON", L"Open presentation…", WS_TABSTOP, openButton);
         control(window, L"BUTTON", L"Paste slides", WS_TABSTOP, pasteButton);
+        EnableWindow(control(window, L"BUTTON", L"Save presentation…", WS_TABSTOP, saveButton), FALSE);
         show.slides = control(window, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, slideList);
         show.displays = control(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, displayPicker);
         show.outputToggle = control(window, L"BUTTON", L"Start output", WS_TABSTOP, outputButton);
@@ -327,6 +388,7 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
         switch (LOWORD(wParam)) {
         case openButton: openPresentation(); break;
         case pasteButton: pasteSlides(); break;
+        case saveButton: savePresentation(); break;
         case slideList:
             if (HIWORD(wParam) == LBN_SELCHANGE) cue(static_cast<int>(SendMessageW(show.slides, LB_GETCURSEL, 0, 0)));
             break;
@@ -415,6 +477,16 @@ int main() {
         loadPastedSlides(L"[Verse]\r\nCaf\u00e9 \U0001f3b5\r\n\r\n[Chorus]\r\nEncore");
         require(SendMessageW(show.slides, LB_GETCOUNT, 0, 0) == 2 && liveText().empty(),
             "Pasting should load slides without taking one live.");
+        require(IsWindowEnabled(GetDlgItem(window, saveButton)), "Pasted slides should be eligible to save.");
+        const auto saved = std::filesystem::temp_directory_path() / (L"cuescreens-" + wide(makeGuid()) + L".json");
+        struct SavedFile {
+            std::filesystem::path path;
+            ~SavedFile() { DeleteFileW(path.c_str()); }
+        } savedFile{saved};
+        saveTextPresentation(saved);
+        loadPresentation(saved);
+        require(show.presentation.name == saved.stem().u8string(), "The export filename should become the presentation title.");
+        require(!IsWindowEnabled(GetDlgItem(window, saveButton)), "Opening a JSON file should disable text export.");
         click(nextButton);
         require(liveText() == L"Caf\u00e9 \U0001f3b5", "Pasted slides should preserve Unicode text.");
     } catch (const std::exception& error) {

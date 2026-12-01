@@ -130,3 +130,22 @@ inline Presentation readTextPresentation(std::istream& stream, std::string title
     if (presentation.slides.empty()) throw std::runtime_error("The text file contains no slides.");
     return presentation;
 }
+
+template <typename MakeID>
+nlohmann::json writeTextPresentation(const Presentation& presentation, MakeID makeID) {
+    auto groups = nlohmann::json::array();
+    for (const auto& slide : presentation.slides) {
+        if (groups.empty() || groups.back().at("name") != slide.section) {
+            groups.push_back({
+                {"id", makeID()}, {"name", slide.section},
+                {"color", {{"r", 139.0 / 255}, {"g", 147.0 / 255}, {"b", 156.0 / 255}, {"a", 1.0}}},
+                {"slides", nlohmann::json::array()}
+            });
+        }
+        groups.back().at("slides").push_back({
+            {"id", makeID()}, {"label", slide.label},
+            {"elements", nlohmann::json::array({{{"id", makeID()}, {"kind", "text"}, {"text", slide.text}}})}
+        });
+    }
+    return {{"id", makeID()}, {"name", presentation.name}, {"kind", "song"}, {"groups", std::move(groups)}};
+}

@@ -44,6 +44,15 @@ int main() {
           "UTF-8 BOMs, CRLF endings, and bracketed sections should be recognized.");
     check(lyrics.slides[1].text == "Third" && lyrics.slides[2].section == "Chorus" && lyrics.slides[2].text == "Refrain",
           "Section changes should end a slide and keep the final line even without a newline.");
+    int nextID = 0;
+    const auto exported = writeTextPresentation(lyrics, [&] { return std::to_string(++nextID); });
+    const auto& groups = exported.at("groups");
+    check(groups.size() == 2 && groups[0].at("slides").size() == 2 && groups[0].at("color").is_object(),
+          "Exported groups should contain consecutive slides and the Mac model's required color.");
+    std::istringstream saved(exported.dump());
+    const auto reopened = readPresentation(saved);
+    check(reopened.name == lyrics.name && reopened.slides.size() == 3 && reopened.slides[2].text == "Refrain",
+          "Exported slides should reopen in order.");
     std::istringstream emptyText("[Verse]\r\n\r\n");
     try {
         readTextPresentation(emptyText, "Empty");

@@ -7,6 +7,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 
 ### Added
 - Windows x64 desktop preview for playing text slides from a Churchfront Screens presentation a UTF-8 text file, or pasted text.
+- Save text slides from the Windows preview as Churchfront presentation JSON.
 
 ### Changed
 - Lyric parsing now lives in a shared Swift package with tests on macOS and Linux.
