@@ -95,8 +95,10 @@ void updatePlayback() {
 }
 
 void cue(int index) {
-    if (show.editing || index < 0 || index >= static_cast<int>(show.presentation.slides.size())) return;
-    show.liveSlide = index;
+    if (show.editing) return;
+    const auto selected = cs_first_enabled_slide(show.presentation.slides.size(), index, 1, nullptr, nullptr);
+    if (selected < 0) return;
+    show.liveSlide = static_cast<int>(selected);
     updatePlayback();
 }
 
@@ -233,6 +235,22 @@ int duplicateSlide(int index) {
     if (show.liveSlide >= inserted) ++show.liveSlide;
     refreshSlideList();
     return inserted;
+}
+
+bool canRemoveSlide(int index) {
+    return show.canSave && !show.editing &&
+        cs_plan_slide_removal(show.presentation.slides.size(), index, show.liveSlide, false, false).allowed;
+}
+
+bool removeSlide(int index) {
+    if (!canRemoveSlide(index)) return false;
+    if (!show.savedTextPresentation.is_null()) removeTextExportSlide(show.savedTextPresentation, index);
+    auto& slides = show.presentation.slides;
+    slides.erase(slides.begin() + index);
+    const auto plan = cs_plan_slide_removal(slides.size() + 1, index, show.liveSlide, false, false);
+    show.liveSlide = static_cast<int>(plan.live_index);
+    refreshSlideList();
+    return true;
 }
 
 void toggleSlideEditor(bool editing) {
@@ -707,6 +725,15 @@ int main() {
                 show.presentation.slides[0].text == show.presentation.slides[1].text &&
                 savedSlides[0].at("id") != savedSlides[1].at("id"),
             "The duplicated slide should reopen with its own saved ID.");
+        const auto remainingID = savedSlides[0].at("id");
+        cue(1);
+        require(!removeSlide(1) && removeSlide(0) && show.liveSlide == 0 && liveText() == L"Caf\u00e9 \U0001f3b5",
+            "Removing an earlier slide should preserve the live slide and its text.");
+        saveTextPresentation(saved);
+        loadPresentation(saved);
+        require(show.presentation.slides.size() == 2 &&
+                show.savedTextPresentation.at("groups").front().at("slides").front().at("id") != remainingID,
+            "Removing and resaving a slide should retain the other slides.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);

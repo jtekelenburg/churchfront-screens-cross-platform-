@@ -23,7 +23,7 @@ Use **Save presentation** to save imported or pasted text as Churchfront JSON. R
 or place a copy in the Mac library's `Presentations` folder while the Mac app is closed.
 For slides created from text or reopened from a Windows text export, select a slide and choose **Edit slide**.
 Choose **Apply text** to update the selected slide. **Duplicate slide** adds a copy in the same section
-and selects it in preview. The full slide editor, media, themes, and hardware outputs require the Mac app.
+and selects it in preview. **Remove slide** removes a previewed slide after confirmation. The full slide editor, media, themes, and hardware outputs require the Mac app.
 
 Download the native WinUI 3 x64 build from a successful **Windows desktop** workflow run under **Actions**,
 or build it on Windows with CMake and Visual Studio's Desktop development with C++ workload.
@@ -114,6 +114,8 @@ All of these are off until the operator turns them on in Setup.
 |---|---|
 | `Sources/CueScreens` | The app (SwiftUI and AppKit): Model, Engine, Render, Output, Control, Sync, Import, Assistant, UI. |
 | `Sources/CueScreens/SelfTests` | Development self-tests, compiled into debug builds only. |
+| `Sources/CueScreensCore` and `Sources/CueScreensSlideCore` | Shared lyric parsing and native slide navigation and removal rules. |
+| `Shared/Presentation` | Portable text and JSON presentation handling used by the Windows app. |
 | `Sources/CueScreensMCP` | The Claude connector, a stdio MCP server that forwards to the app. |
 | `Sources/NDIBridge` | NDI in and out, loaded at run time. |
 | `Sources/DeckLinkBridge` | Blackmagic output, built when the SDK headers are present. |

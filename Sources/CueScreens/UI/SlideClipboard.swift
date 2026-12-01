@@ -1,4 +1,5 @@
 import AppKit
+import CueScreensCore
 import SwiftUI
 
 /// Copy, paste, duplicate, add and delete slides from the slide grid, outside
@@ -73,7 +74,8 @@ enum SlideClipboard {
     }
 
     static func delete(_ slideID: UUID, in presentationID: UUID) {
-        guard var p = Store.shared.presentation(presentationID), let at = locate(slideID, in: p) else { return }
+        guard var p = Store.shared.presentation(presentationID), let at = locate(slideID, in: p),
+              SlideSequence.canRemove(count: p.groups[at.group].slides.count, at: at.slide) else { return }
         p.groups[at.group].slides.remove(at: at.slide)
         Store.shared.update(p)
     }

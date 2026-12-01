@@ -1,4 +1,5 @@
 import Foundation
+import CueScreensCore
 import AVFoundation
 import Observation
 
@@ -394,9 +395,12 @@ final class Live {
     func step(from cue: Cue?, by delta: Int, crossItems: Bool) -> Cue? {
         guard let cue, let p = store.presentation(cue.presentationID) else { return nil }
         let o = p.ordered()
-        var i = cue.index + delta
-        while o.indices.contains(i) && !o[i].slide.enabled { i += delta }
-        if o.indices.contains(i) { var c = cue; c.index = i; return c }
+        if let index = SlideSequence.firstEnabled(count: o.count, from: cue.index + delta, step: delta,
+                                                   isEnabled: { o[$0].slide.enabled }) {
+            var c = cue
+            c.index = index
+            return c
+        }
         if p.loops, delta > 0, let first = firstEnabled(in: p.id, from: 0, dir: 1) {
             var c = cue; c.index = first; return c
         }
@@ -431,12 +435,7 @@ final class Live {
     private func firstEnabled(in pid: UUID, from: Int, dir: Int) -> Int? {
         guard let p = store.presentation(pid) else { return nil }
         let o = p.ordered()
-        var i = from
-        while o.indices.contains(i) {
-            if o[i].slide.enabled { return i }
-            i += dir
-        }
-        return nil
+        return SlideSequence.firstEnabled(count: o.count, from: from, step: dir, isEnabled: { o[$0].slide.enabled })
     }
 
     private func applyArrangement(_ item: PlaylistItem, to pid: UUID) {

@@ -9,11 +9,17 @@ FetchContent_Declare(nlohmann_json
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+add_library(cuescreens-presentation INTERFACE)
+target_include_directories(cuescreens-presentation INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Shared/Presentation"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Sources/CueScreensSlideCore/include")
+target_link_libraries(cuescreens-presentation INTERFACE nlohmann_json::nlohmann_json)
+
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(presentation-tests presentation_test.cpp)
+    add_executable(presentation-tests ../Shared/Presentation/presentation_test.cpp)
     target_compile_features(presentation-tests PRIVATE cxx_std_17)
-    target_link_libraries(presentation-tests PRIVATE nlohmann_json::nlohmann_json)
+    target_link_libraries(presentation-tests PRIVATE cuescreens-presentation)
     add_test(NAME presentation-tests COMMAND presentation-tests)
 endif()
 
@@ -21,7 +27,7 @@ if(WIN32)
     function(configure_windows_target target)
         target_compile_features(${target} PRIVATE cxx_std_17)
         target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX)
-        target_link_libraries(${target} PRIVATE nlohmann_json::nlohmann_json comdlg32 gdi32 user32 ole32)
+        target_link_libraries(${target} PRIVATE cuescreens-presentation comdlg32 gdi32 user32 ole32)
         if(MSVC)
             target_compile_options(${target} PRIVATE /utf-8)
             set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

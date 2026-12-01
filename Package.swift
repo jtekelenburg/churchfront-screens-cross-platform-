@@ -5,7 +5,8 @@ var products: [Product] = [
     .library(name: "CueScreensCore", targets: ["CueScreensCore"]),
 ]
 var targets: [Target] = [
-    .target(name: "CueScreensCore"),
+    .target(name: "CueScreensSlideCore"),
+    .target(name: "CueScreensCore", dependencies: ["CueScreensSlideCore"]),
     .testTarget(name: "CueScreensCoreTests", dependencies: ["CueScreensCore"]),
 ]
 

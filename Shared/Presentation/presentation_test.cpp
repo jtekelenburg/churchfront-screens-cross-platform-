@@ -11,6 +11,14 @@ void check(bool condition, const char* description) {
 }
 
 int main() {
+    const auto removal = cs_plan_slide_removal(3, 0, 2, false, false);
+    check(removal.allowed && removal.live_index == 1 &&
+          !cs_plan_slide_removal(3, 2, 2, false, false).allowed &&
+          !cs_plan_slide_removal(1, 0, -1, false, false).allowed,
+          "Live playback policy should retain the live slide and keep at least one slide.");
+    const size_t emptyGroup[] = {0, 2};
+    const auto found = cs_group_slide(emptyGroup, 2, 0);
+    check(found.group == 1 && found.slide == 0, "Slide positions should skip empty groups.");
     std::istringstream arranged(R"({
         "name":"Song","arrangementID":"ACTIVE",
         "arrangements":[{"id":"active","groupIDs":["chorus","missing","verse","CHORUS"]}],
@@ -66,6 +74,13 @@ int main() {
           original.at("elements").front().at("id") != copy.at("elements").front().at("id") &&
           original.at("elements").front().at("text") == copy.at("elements").front().at("text"),
           "A duplicate should stay in its section and receive new slide and element IDs.");
+    const auto firstID = copiedGroup.front().at("id");
+    removeTextExportSlide(duplicated, 3);
+    removeTextExportSlide(duplicated, 1);
+    const auto& remainingGroups = duplicated.at("groups");
+    check(remainingGroups.size() == 1 && remainingGroups.front().at("slides").size() == 2 &&
+          remainingGroups.front().at("slides").front().at("id") == firstID,
+          "Removal should drop empty sections and preserve remaining slide IDs.");
     std::istringstream emptyText("[Verse]\r\n\r\n");
     try {
         readTextPresentation(emptyText, "Empty");

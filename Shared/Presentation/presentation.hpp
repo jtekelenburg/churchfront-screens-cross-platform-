@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CueScreensSlideCore.h"
+
 #include <algorithm>
 #include <initializer_list>
 #include <istream>
@@ -180,19 +182,30 @@ nlohmann::json writeTextPresentation(const Presentation& presentation, MakeID ma
     return {{"id", makeID()}, {"name", presentation.name}, {"kind", "song"}, {"groups", std::move(groups)}};
 }
 
+inline std::pair<size_t, size_t> textExportSlidePosition(const nlohmann::json& document, size_t index) {
+    const auto& groups = document.at("groups");
+    std::vector<size_t> sizes;
+    sizes.reserve(groups.size());
+    for (const auto& group : groups) sizes.push_back(group.at("slides").size());
+    const auto found = cs_group_slide(sizes.data(), sizes.size(), index);
+    if (found.group < 0) throw std::out_of_range("Could not find the slide in the saved presentation.");
+    return {static_cast<size_t>(found.group), static_cast<size_t>(found.slide)};
+}
+
 template <typename MakeID>
 void duplicateTextExportSlide(nlohmann::json& document, size_t index, MakeID makeID) {
-    for (auto& group : document.at("groups")) {
-        auto& slides = group.at("slides");
-        if (index >= slides.size()) {
-            index -= slides.size();
-            continue;
-        }
-        auto copy = slides[index];
-        copy["id"] = makeID();
-        copy.at("elements").front()["id"] = makeID();
-        slides.insert(slides.begin() + index + 1, std::move(copy));
-        return;
-    }
-    throw std::out_of_range("Could not find the slide in the saved presentation.");
+    const auto [group, row] = textExportSlidePosition(document, index);
+    auto& slides = document.at("groups")[group].at("slides");
+    auto copy = slides[row];
+    copy["id"] = makeID();
+    copy.at("elements").front()["id"] = makeID();
+    slides.insert(slides.begin() + row + 1, std::move(copy));
+}
+
+inline void removeTextExportSlide(nlohmann::json& document, size_t index) {
+    const auto [group, row] = textExportSlidePosition(document, index);
+    auto& groups = document.at("groups");
+    auto& slides = groups[group].at("slides");
+    if (slides.size() == 1) groups.erase(group);
+    else slides.erase(row);
 }

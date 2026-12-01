@@ -63,6 +63,7 @@ public:
         });
         edit.Click([this](auto&&, auto&&) { editSelected(); });
         duplicate.Click([this](auto&&, auto&&) { duplicateSelected(); });
+        remove.Click([this](auto&&, auto&&) { confirmRemoval(previewIndex()); });
         cancel.Click([](auto&&, auto&&) { toggleSlideEditor(false); });
         slides.SelectionChanged([this](auto&&, auto&&) {
             if (!refreshing) {
@@ -131,7 +132,16 @@ public:
             liveText() != L"Service begins shortly.\nPlease take your seats." || !goLive.IsEnabled()) {
             throw winrt::hresult_error(E_FAIL, L"Duplicating a preview should select its copy and preserve live output.");
         }
-        smokeStage("Loaded the presentation and verified preview-to-live playback.");
+        if (canRemoveSlide(show.liveSlide) || !remove.IsEnabled()) {
+            throw winrt::hresult_error(E_FAIL, L"Only a non-live slide should be eligible for removal.");
+        }
+        removeSelected(1);
+        if (slides.Items().Size() != 2 || show.liveSlide != 1 ||
+            liveText() != L"Service begins shortly.\nPlease take your seats.") {
+            throw winrt::hresult_error(E_FAIL, L"Removing an earlier slide should leave the current slide live.");
+        }
+        slides.SelectedIndex(0);
+        smokeStage("Verified preview, duplication, and safe slide removal.");
         wchar_t capturePath[32768]{};
         const auto length = GetEnvironmentVariableW(L"CUESCREENS_WINUI_CAPTURE", capturePath, 32768);
         if (length == 0) ExitProcess(0);
@@ -197,6 +207,7 @@ public:
         goLive.IsEnabled(!show.editing && pendingSlide >= 0);
         edit.IsEnabled(show.canSave && index >= 0);
         duplicate.IsEnabled(!show.editing && show.canSave && index >= 0);
+        remove.IsEnabled(canRemoveSlide(index));
         edit.Content(winrt::box_value(show.editing ? L"Apply text" : L"Edit slide…"));
         cancel.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         draft.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
@@ -222,6 +233,41 @@ private:
             pendingSlide = inserted;
             SetWindowTextW(show.status, L"Duplicated slide ready to edit or send live.");
             updatePlayback();
+        } catch (const std::exception& error) {
+            SetWindowTextW(show.status, wide(error.what()).c_str());
+            refresh();
+        }
+    }
+
+    void removeSelected(int index) {
+        if (!removeSlide(index)) {
+            SetWindowTextW(show.status, L"Select a slide that is off air to remove it.");
+            refresh();
+            return;
+        }
+        pendingSlide = std::min(index, static_cast<int>(show.presentation.slides.size()) - 1);
+        SetWindowTextW(show.status, L"Slide removed.");
+        updatePlayback();
+    }
+
+    winrt::fire_and_forget confirmRemoval(int index) {
+        if (!canRemoveSlide(index)) co_return;
+        const auto revision = show.presentationRevision;
+        try {
+            controls::ContentDialog dialog;
+            dialog.XamlRoot(window.Content().XamlRoot());
+            dialog.Title(winrt::box_value(L"Remove slide?"));
+            dialog.Content(winrt::box_value(L"The selected slide will be removed from this presentation."));
+            dialog.PrimaryButtonText(L"Remove");
+            dialog.CloseButtonText(L"Cancel");
+            dialog.DefaultButton(controls::ContentDialogButton::Close);
+            if (co_await dialog.ShowAsync() == controls::ContentDialogResult::Primary &&
+                revision == show.presentationRevision) {
+                removeSelected(index);
+            }
+        } catch (const winrt::hresult_error& error) {
+            SetWindowTextW(show.status, error.message().c_str());
+            refresh();
         } catch (const std::exception& error) {
             SetWindowTextW(show.status, wide(error.what()).c_str());
             refresh();
@@ -295,7 +341,8 @@ private:
         paste = button(L"Paste slides");
         save = button(L"Save presentation…");
         duplicate = button(L"Duplicate slide");
-        for (const auto& item : {open, paste, save, duplicate}) {
+        remove = button(L"Remove slide…");
+        for (const auto& item : {open, paste, save, duplicate, remove}) {
             item.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
             files.Children().Append(item);
         }
@@ -400,7 +447,7 @@ private:
     size_t presentationRevision = 0;
     int pendingSlide = -1;
     controls::Button open{nullptr}, paste{nullptr}, save{nullptr}, output{nullptr}, previous{nullptr}, next{nullptr};
-    controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr};
+    controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr}, remove{nullptr};
     controls::ListView slides{nullptr};
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
