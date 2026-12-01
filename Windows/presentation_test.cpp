@@ -57,6 +57,15 @@ int main() {
     const auto reopened = readPresentation(saved);
     check(reopened.name == lyrics.name && reopened.slides.size() == 3 && reopened.slides[2].text == "Refrain",
           "Exported slides should reopen in order.");
+    auto duplicated = exported;
+    duplicateTextExportSlide(duplicated, 1, [&] { return std::to_string(++nextID); });
+    const auto& copiedGroup = duplicated.at("groups").front().at("slides");
+    const auto& original = copiedGroup[1];
+    const auto& copy = copiedGroup[2];
+    check(copiedGroup.size() == 3 && original.at("id") != copy.at("id") &&
+          original.at("elements").front().at("id") != copy.at("elements").front().at("id") &&
+          original.at("elements").front().at("text") == copy.at("elements").front().at("text"),
+          "A duplicate should stay in its section and receive new slide and element IDs.");
     std::istringstream emptyText("[Verse]\r\n\r\n");
     try {
         readTextPresentation(emptyText, "Empty");

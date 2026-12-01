@@ -62,6 +62,7 @@ public:
             updatePlayback();
         });
         edit.Click([this](auto&&, auto&&) { editSelected(); });
+        duplicate.Click([this](auto&&, auto&&) { duplicateSelected(); });
         cancel.Click([](auto&&, auto&&) { toggleSlideEditor(false); });
         slides.SelectionChanged([this](auto&&, auto&&) {
             if (!refreshing) {
@@ -124,8 +125,12 @@ public:
             liveText() != L"Service begins shortly.\nPlease take your seats.") {
             throw winrt::hresult_error(E_FAIL, L"Go live did not cue the previewed slide.");
         }
-        takeSlide(0);
-        slides.SelectedIndex(1);
+        slides.SelectedIndex(0);
+        duplicateSelected();
+        if (slides.Items().Size() != 3 || show.liveSlide != 2 || previewIndex() != 1 ||
+            liveText() != L"Service begins shortly.\nPlease take your seats." || !goLive.IsEnabled()) {
+            throw winrt::hresult_error(E_FAIL, L"Duplicating a preview should select its copy and preserve live output.");
+        }
         smokeStage("Loaded the presentation and verified preview-to-live playback.");
         wchar_t capturePath[32768]{};
         const auto length = GetEnvironmentVariableW(L"CUESCREENS_WINUI_CAPTURE", capturePath, 32768);
@@ -191,6 +196,7 @@ public:
         slides.IsEnabled(!show.editing);
         goLive.IsEnabled(!show.editing && pendingSlide >= 0);
         edit.IsEnabled(show.canSave && index >= 0);
+        duplicate.IsEnabled(!show.editing && show.canSave && index >= 0);
         edit.Content(winrt::box_value(show.editing ? L"Apply text" : L"Edit slide…"));
         cancel.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         draft.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
@@ -207,6 +213,19 @@ private:
         if (index < 0 || index >= static_cast<int>(show.presentation.slides.size()) || show.editing) return;
         pendingSlide = -1;
         cue(index);
+    }
+
+    void duplicateSelected() {
+        try {
+            const int inserted = duplicateSlide(previewIndex());
+            if (inserted < 0) return;
+            pendingSlide = inserted;
+            SetWindowTextW(show.status, L"Duplicated slide ready to edit or send live.");
+            updatePlayback();
+        } catch (const std::exception& error) {
+            SetWindowTextW(show.status, wide(error.what()).c_str());
+            refresh();
+        }
     }
 
     void editSelected() {
@@ -275,7 +294,8 @@ private:
         open = button(L"Open presentation…");
         paste = button(L"Paste slides");
         save = button(L"Save presentation…");
-        for (const auto& item : {open, paste, save}) {
+        duplicate = button(L"Duplicate slide");
+        for (const auto& item : {open, paste, save, duplicate}) {
             item.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
             files.Children().Append(item);
         }
@@ -380,7 +400,7 @@ private:
     size_t presentationRevision = 0;
     int pendingSlide = -1;
     controls::Button open{nullptr}, paste{nullptr}, save{nullptr}, output{nullptr}, previous{nullptr}, next{nullptr};
-    controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr};
+    controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr};
     controls::ListView slides{nullptr};
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};

@@ -179,3 +179,20 @@ nlohmann::json writeTextPresentation(const Presentation& presentation, MakeID ma
     }
     return {{"id", makeID()}, {"name", presentation.name}, {"kind", "song"}, {"groups", std::move(groups)}};
 }
+
+template <typename MakeID>
+void duplicateTextExportSlide(nlohmann::json& document, size_t index, MakeID makeID) {
+    for (auto& group : document.at("groups")) {
+        auto& slides = group.at("slides");
+        if (index >= slides.size()) {
+            index -= slides.size();
+            continue;
+        }
+        auto copy = slides[index];
+        copy["id"] = makeID();
+        copy.at("elements").front()["id"] = makeID();
+        slides.insert(slides.begin() + index + 1, std::move(copy));
+        return;
+    }
+    throw std::out_of_range("Could not find the slide in the saved presentation.");
+}

@@ -100,13 +100,7 @@ void cue(int index) {
     updatePlayback();
 }
 
-void installPresentation(Presentation loaded, bool canSave) {
-    ++show.presentationRevision;
-    show.canSave = canSave;
-    show.savedTextPresentation = nullptr;
-    show.presentation = std::move(loaded);
-    show.liveSlide = -1;
-    show.blackedOut = false;
+void refreshSlideList() {
     SendMessageW(show.slides, LB_RESETCONTENT, 0, 0);
     int position = 1;
     for (const auto& slide : show.presentation.slides) {
@@ -114,6 +108,16 @@ void installPresentation(Presentation loaded, bool canSave) {
         const auto label = std::to_wstring(position++) + L". " + (name.empty() ? L"Slide" : wide(name));
         SendMessageW(show.slides, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
     }
+}
+
+void installPresentation(Presentation loaded, bool canSave) {
+    ++show.presentationRevision;
+    show.canSave = canSave;
+    show.savedTextPresentation = nullptr;
+    show.presentation = std::move(loaded);
+    show.liveSlide = -1;
+    show.blackedOut = false;
+    refreshSlideList();
     SetWindowTextW(show.status, wide(show.presentation.name + " | Select a slide or press Next.").c_str());
     updatePlayback();
 }
@@ -213,6 +217,22 @@ std::string makeGuid() {
         throw std::runtime_error("Could not create a presentation ID.");
     }
     return std::string(text + 1, text + 37);
+}
+
+int duplicateSlide(int index) {
+    auto& slides = show.presentation.slides;
+    if (!show.canSave || show.editing || index < 0 || index >= static_cast<int>(slides.size())) return -1;
+
+    auto copy = slides[index];
+    slides.reserve(slides.size() + 1);
+    if (!show.savedTextPresentation.is_null()) {
+        duplicateTextExportSlide(show.savedTextPresentation, index, makeGuid);
+    }
+    const int inserted = index + 1;
+    slides.insert(slides.begin() + inserted, std::move(copy));
+    if (show.liveSlide >= inserted) ++show.liveSlide;
+    refreshSlideList();
+    return inserted;
 }
 
 void toggleSlideEditor(bool editing) {
@@ -677,6 +697,16 @@ int main() {
         require(show.savedTextPresentation.at("id") == originalID &&
                 show.presentation.slides[1].text == "Reopened edit",
             "Editing and saving a reopened presentation should preserve its identity.");
+        cue(1);
+        require(duplicateSlide(0) == 1 && show.liveSlide == 2 && liveText() == L"Reopened edit",
+            "Duplicating a slide before the live slide should keep the same text live.");
+        saveTextPresentation(saved);
+        loadPresentation(saved);
+        const auto& savedSlides = show.savedTextPresentation.at("groups").front().at("slides");
+        require(show.presentation.slides.size() == 3 &&
+                show.presentation.slides[0].text == show.presentation.slides[1].text &&
+                savedSlides[0].at("id") != savedSlides[1].at("id"),
+            "The duplicated slide should reopen with its own saved ID.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);
