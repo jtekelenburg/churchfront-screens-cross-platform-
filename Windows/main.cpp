@@ -3,6 +3,7 @@
 #include <objbase.h>
 #ifdef CUESCREENS_WINUI
 #include <microsoft.ui.xaml.window.h>
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
@@ -497,7 +498,9 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
         return 0;
     case WM_DESTROY:
         if (show.outputWindow) DestroyWindow(show.outputWindow);
+#ifndef CUESCREENS_WINUI
         PostQuitMessage(0);
+#endif
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);

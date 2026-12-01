@@ -36,12 +36,18 @@ jobs:
         env:
           CUESCREENS_WINUI_SMOKE: 1
         run: |
-          $app = Start-Process Windows/build/winui/ChurchfrontScreens.exe -PassThru
-          if (-not $app.WaitForExit(30000)) {
-            $app.Kill()
-            throw 'The WinUI smoke test timed out.'
+          $log = Join-Path $env:RUNNER_TEMP 'winui-stderr.log'
+          $folder = (Resolve-Path Windows/build/winui).Path
+          $app = Start-Process (Join-Path $folder ChurchfrontScreens.exe) -WorkingDirectory $folder -RedirectStandardError $log -PassThru
+          try {
+            if (-not $app.WaitForExit(30000)) {
+              $app.Kill()
+              throw 'The WinUI smoke test timed out.'
+            }
+            if ($app.ExitCode -ne 0) { throw "WinUI smoke test exited with $($app.ExitCode)." }
+          } finally {
+            Get-Content $log
           }
-          if ($app.ExitCode -ne 0) { throw "WinUI smoke test exited with $($app.ExitCode)." }
       - run: cmake --build Windows/build --config Release
       - run: ctest --test-dir Windows/build -C Release --output-on-failure
         env:

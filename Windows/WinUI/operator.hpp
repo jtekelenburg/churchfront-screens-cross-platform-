@@ -1,10 +1,32 @@
 #pragma once
 
+#include <cstdio>
 #include <memory>
 
 namespace {
 namespace xaml = winrt::Microsoft::UI::Xaml;
 namespace controls = xaml::Controls;
+
+bool runningSmokeTest() {
+    return GetEnvironmentVariableW(L"CUESCREENS_WINUI_SMOKE", nullptr, 0) != 0;
+}
+
+void smokeStage(const char* message) {
+    if (runningSmokeTest()) {
+        std::fprintf(stderr, "%s\n", message);
+        std::fflush(stderr);
+    }
+}
+
+void reportWinUIError(winrt::hresult_error const& error) {
+    if (runningSmokeTest()) {
+        std::fprintf(stderr, "WinUI HRESULT 0x%08x: %s\n", static_cast<unsigned>(error.code().value),
+            winrt::to_string(error.message()).c_str());
+        std::fflush(stderr);
+        ExitProcess(1);
+    }
+    MessageBoxW(nullptr, error.message().c_str(), L"Churchfront Screens", MB_OK | MB_ICONERROR);
+}
 
 std::wstring controlText(HWND window) {
     const int length = GetWindowTextLengthW(window);
@@ -16,12 +38,14 @@ std::wstring controlText(HWND window) {
 class OperatorView {
 public:
     explicit OperatorView(HINSTANCE instance) {
+        smokeStage("Created WinUI window.");
         window.Title(L"Churchfront Screens");
         HWND nativeWindow{};
         winrt::check_hresult(window.as<::IWindowNative>()->get_WindowHandle(&nativeWindow));
         show.dialogOwner = nativeWindow;
         backend = createOperator(instance);
         if (!backend) winrt::throw_last_error();
+        smokeStage("Created projection backend.");
 
         const auto root = xaml::Markup::XamlReader::Load(LR"xaml(
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -77,6 +101,7 @@ public:
     <Button x:Name="Cancel" Content="Cancel" Visibility="Collapsed"/>
   </StackPanel>
 </Grid>)xaml").as<xaml::FrameworkElement>();
+        smokeStage("Loaded operator XAML.");
         open = root.FindName(L"Open").as<controls::Button>();
         paste = root.FindName(L"Paste").as<controls::Button>();
         save = root.FindName(L"Save").as<controls::Button>();
@@ -147,6 +172,7 @@ public:
         window.Content(root);
         refresh();
         window.Activate();
+        smokeStage("Activated the WinUI operator.");
     }
 
     void smokeTest() {
@@ -155,7 +181,15 @@ public:
         if (preview.Text() != L"Native WinUI" || slides.Items().Size() != 1 || !edit.IsEnabled()) {
             throw winrt::hresult_error(E_FAIL, L"The WinUI operator did not render the loaded presentation.");
         }
-        window.Close();
+        smokeStage("Loaded the presentation into the WinUI operator.");
+        ExitProcess(0);
+    }
+
+    void queueSmokeTest() {
+        if (!window.DispatcherQueue().TryEnqueue([this] {
+            try { smokeTest(); }
+            catch (winrt::hresult_error const& error) { reportWinUIError(error); }
+        })) throw winrt::hresult_error(E_FAIL, L"Could not enqueue the WinUI smoke test.");
     }
 
     void refresh() {
@@ -225,9 +259,15 @@ void refreshWinUI() {
 
 struct ScreensApplication : xaml::ApplicationT<ScreensApplication> {
     void OnLaunched(xaml::LaunchActivatedEventArgs const&) {
-        Resources().MergedDictionaries().Append(controls::XamlControlsResources());
-        operatorView = std::make_unique<OperatorView>(GetModuleHandleW(nullptr));
-        if (GetEnvironmentVariableW(L"CUESCREENS_WINUI_SMOKE", nullptr, 0)) operatorView->smokeTest();
+        try {
+            smokeStage("WinUI OnLaunched.");
+            Resources().MergedDictionaries().Append(controls::XamlControlsResources());
+            operatorView = std::make_unique<OperatorView>(GetModuleHandleW(nullptr));
+            if (runningSmokeTest()) operatorView->queueSmokeTest();
+        } catch (winrt::hresult_error const& error) {
+            reportWinUIError(error);
+            ExitProcess(1);
+        }
     }
 };
 }
@@ -235,9 +275,14 @@ struct ScreensApplication : xaml::ApplicationT<ScreensApplication> {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
-        xaml::Application::Start([](auto&&) { winrt::make<ScreensApplication>(); });
+        smokeStage("Starting WinUI.");
+        xaml::Application::Start([](auto&&) {
+            smokeStage("Creating WinUI application.");
+            try { winrt::make<ScreensApplication>(); }
+            catch (winrt::hresult_error const& error) { reportWinUIError(error); ExitProcess(1); }
+        });
     } catch (winrt::hresult_error const& error) {
-        MessageBoxW(nullptr, error.message().c_str(), L"Churchfront Screens", MB_OK | MB_ICONERROR);
+        reportWinUIError(error);
         return 1;
     }
     return 0;
