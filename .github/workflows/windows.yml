@@ -4,12 +4,20 @@ on:
   push:
     paths:
       - 'Windows/**'
+      - 'Sources/CueScreens/Model/**'
+      - 'Sources/CueScreens/SelfTests/WindowsExportSelfTest.swift'
+      - 'Sources/CueScreens/App.swift'
+      - 'Package.swift'
       - '.github/workflows/windows.yml'
       - 'LICENSE'
       - 'NOTICE'
   pull_request:
     paths:
       - 'Windows/**'
+      - 'Sources/CueScreens/Model/**'
+      - 'Sources/CueScreens/SelfTests/WindowsExportSelfTest.swift'
+      - 'Sources/CueScreens/App.swift'
+      - 'Package.swift'
       - '.github/workflows/windows.yml'
       - 'LICENSE'
       - 'NOTICE'
@@ -23,6 +31,14 @@ jobs:
       - run: cmake -S Windows -B Windows/build -A x64
       - run: cmake --build Windows/build --config Release
       - run: ctest --test-dir Windows/build -C Release --output-on-failure
+        env:
+          CUESCREENS_WINDOWS_EXPORT_SAMPLE: ${{ github.workspace }}/Windows/build/windows-export.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-export-sample
+          path: Windows/build/windows-export.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Collect application and notices
         run: |
           New-Item -ItemType Directory -Path Windows/build/artifact
@@ -35,3 +51,18 @@ jobs:
           name: churchfront-screens-windows-x64
           path: Windows/build/artifact/
           if-no-files-found: error
+
+  mac-import:
+    needs: package
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-export-sample
+          path: ${{ runner.temp }}/windows-export
+      - run: swift build --product CueScreens
+      - name: Load the Windows export in the Mac library
+        run: '"$(swift build --show-bin-path)/CueScreens"'
+        env:
+          CUESCREENS_WINDOWS_EXPORT_TEST: ${{ runner.temp }}/windows-export/windows-export.json

@@ -484,6 +484,12 @@ int main() {
             ~SavedFile() { DeleteFileW(path.c_str()); }
         } savedFile{saved};
         saveTextPresentation(saved);
+        wchar_t samplePath[32768]{};
+        const auto sampleLength = GetEnvironmentVariableW(L"CUESCREENS_WINDOWS_EXPORT_SAMPLE", samplePath, 32768);
+        if (sampleLength > 0) {
+            require(sampleLength < 32768, "The export sample path is too long.");
+            std::filesystem::copy_file(saved, samplePath, std::filesystem::copy_options::overwrite_existing);
+        }
         loadPresentation(saved);
         require(show.presentation.name == saved.stem().u8string(), "The export filename should become the presentation title.");
         require(!IsWindowEnabled(GetDlgItem(window, saveButton)), "Opening a JSON file should disable text export.");

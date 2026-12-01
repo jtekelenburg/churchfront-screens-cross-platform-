@@ -9,6 +9,9 @@ enum Launch {
         let args = CommandLine.arguments
         if args.contains("--screens-guard") { runScreensGuard() }
         if args.contains("--screens-engine") { ScreensEngine.run() }
+        #if DEBUG
+        MainActor.assumeIsolated { WindowsExportSelfTest.runIfAsked() }
+        #endif
         CueScreensApp.main()
     }
 }
