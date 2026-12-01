@@ -26,6 +26,9 @@ In a test library, set every screen's output to None so no display or video devi
 
 ## Tests
 
+Run `swift test` with Swift 6.0 or later to test `CueScreensCore`, which contains shared lyric parsing.
+The Linux CI job builds and tests the core. The desktop app and its integration self-tests require macOS.
+
 The app's self-tests live in `Sources/CueScreens/SelfTests`. They are compiled into debug builds only and each one
 runs when its `CUESCREENS_<NAME>TEST` variable is set. The runner opens a debug copy on a throwaway library, collects
 the report and prints what failed:

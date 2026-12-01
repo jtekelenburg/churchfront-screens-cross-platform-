@@ -1,0 +1,23 @@
+import CueScreensCore
+import XCTest
+
+final class LyricTextParserTests: XCTestCase {
+    func testSectionsAndBlankLinesSplitLyrics() {
+        let sections = LyricTextParser.parse("  First line  \r\nSecond line\r\n\r\nThird line\r\nchorus:\r\nSing together")
+        XCTAssertEqual(sections.map(\.name), ["Verse 1", "Chorus"])
+        XCTAssertEqual(sections.map(\.slides), [["First line\nSecond line", "Third line"], ["Sing together"]])
+    }
+
+    func testSlideLineLimitAndCustomSectionName() {
+        let sections = LyricTextParser.parse("[Response]\nOne\nTwo\nThree", linesPerSlide: 2)
+        XCTAssertEqual(sections.map(\.name), ["Response"])
+        XCTAssertEqual(sections.map(\.slides), [["One\nTwo", "Three"]])
+    }
+
+    func testDuplicateWordsAndEmptySections() {
+        let sections = LyricTextParser.parse("[Chorus]\nFirst\n[Chorus]\nFirst\n[Chorus]\nDifferent\n[Tag]")
+        XCTAssertEqual(sections.map(\.name), ["Chorus", "Chorus"])
+        XCTAssertEqual(sections.map(\.slides), [["First"], ["Different"]])
+        XCTAssertTrue(LyricTextParser.parse("\n[Verse 1]\n").isEmpty)
+    }
+}

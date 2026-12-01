@@ -5,6 +5,9 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 
 ## Unreleased
 
+### Changed
+- Lyric parsing now lives in a shared Swift package with tests on macOS and Linux.
+
 ## 0.2.0 - 2026-12-01
 
 ### Added

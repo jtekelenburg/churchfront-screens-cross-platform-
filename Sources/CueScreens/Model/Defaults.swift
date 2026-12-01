@@ -1,85 +1,16 @@
 import Foundation
+import CueScreensCore
 
-/// Turns pasted lyrics into groups and slides.
-///
-///     [Verse 1]            a line in brackets, or a line that is only a
-///     Amazing grace...     known section name ("Chorus", "Verse 2:"),
-///                          starts a group
-///     (blank line)         starts a new slide in the same group
-///
-/// `linesPerSlide` splits long stanzas (0 keeps each stanza whole).
 enum LyricParser {
-    static let sectionWords = ["verse", "chorus", "pre-chorus", "prechorus", "pre chorus", "bridge", "tag",
-                               "intro", "outro", "ending", "interlude", "instrumental", "vamp", "refrain",
-                               "turnaround", "title", "hook"]
-
     static func sectionName(_ line: String) -> String? {
-        var t = line.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("[") && t.hasSuffix("]") { return String(t.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces) }
-        if t.hasSuffix(":") { t.removeLast() }
-        let lower = t.lowercased()
-        for w in sectionWords where lower == w || lower.hasPrefix(w + " ") {
-            let rest = lower.dropFirst(w.count).trimmingCharacters(in: .whitespaces)
-            if rest.isEmpty || rest.allSatisfy({ $0.isNumber || $0 == "x" || $0 == " " }) {
-                return t.capitalized
-            }
-        }
-        return nil
+        LyricTextParser.sectionName(line)
     }
 
     static func parse(_ text: String, linesPerSlide: Int = 0) -> [SlideGroup] {
-        var groups: [SlideGroup] = []
-        var current: SlideGroup? = nil
-        var stanza: [String] = []
-        var seen: [String: Int] = [:]
-
-        func flushStanza() {
-            guard !stanza.isEmpty else { return }
-            if current == nil {
-                current = SlideGroup(name: "Verse 1", color: SlideGroup.defaultColor(for: "Verse"))
-            }
-            let chunks: [[String]]
-            if linesPerSlide > 0 {
-                chunks = stride(from: 0, to: stanza.count, by: linesPerSlide).map {
-                    Array(stanza[$0..<min($0 + linesPerSlide, stanza.count)])
-                }
-            } else {
-                chunks = [stanza]
-            }
-            for c in chunks { current!.slides.append(.text(c.joined(separator: "\n"))) }
-            stanza = []
+        LyricTextParser.parse(text, linesPerSlide: linesPerSlide).map { section in
+            SlideGroup(name: section.name, color: SlideGroup.defaultColor(for: section.name),
+                       slides: section.slides.map { .text($0) })
         }
-        func flushGroup() {
-            flushStanza()
-            if let g = current, !g.slides.isEmpty { groups.append(g) }
-            current = nil
-        }
-
-        for raw in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if let name = sectionName(line) {
-                flushGroup()
-                seen[name, default: 0] += 1
-                current = SlideGroup(name: name, color: SlideGroup.defaultColor(for: name))
-            } else if line.isEmpty {
-                flushStanza()
-            } else {
-                stanza.append(line)
-            }
-        }
-        flushGroup()
-
-        // A section sung twice ("Chorus" after verse 2 with no words) is the
-        // same group; the arrangement repeats it.
-        var merged: [SlideGroup] = []
-        for g in groups {
-            if let i = merged.firstIndex(where: { $0.name == g.name }), merged[i].slides.map(\.plainText) == g.slides.map(\.plainText) {
-                _ = i
-            } else {
-                merged.append(g)
-            }
-        }
-        return merged
     }
 }
 
