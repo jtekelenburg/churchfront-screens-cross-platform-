@@ -47,76 +47,8 @@ public:
         if (!backend) winrt::throw_last_error();
         smokeStage("Created projection backend.");
 
-        const auto root = xaml::Markup::XamlReader::Load(LR"xaml(
-<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Padding="22" RowSpacing="16" ColumnSpacing="22">
-  <Grid.RowDefinitions>
-    <RowDefinition Height="Auto"/>
-    <RowDefinition Height="*"/>
-    <RowDefinition Height="Auto"/>
-  </Grid.RowDefinitions>
-  <Grid.ColumnDefinitions>
-    <ColumnDefinition Width="235"/>
-    <ColumnDefinition Width="*"/>
-  </Grid.ColumnDefinitions>
-  <TextBlock Grid.ColumnSpan="2" Text="Churchfront Screens" FontSize="26" FontWeight="SemiBold"/>
-  <Grid Grid.Row="1" RowSpacing="10">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-    </Grid.RowDefinitions>
-    <StackPanel Spacing="6">
-      <Button x:Name="Open" Content="Open presentation…" HorizontalAlignment="Stretch"/>
-      <Button x:Name="Paste" Content="Paste slides" HorizontalAlignment="Stretch"/>
-      <Button x:Name="Save" Content="Save presentation…" HorizontalAlignment="Stretch"/>
-    </StackPanel>
-    <TextBlock Grid.Row="1" Text="Slides" FontWeight="SemiBold"/>
-    <ListView Grid.Row="2" x:Name="Slides" AutomationProperties.Name="Slides"/>
-  </Grid>
-  <Grid Grid.Row="1" Grid.Column="1" RowSpacing="12">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/>
-      <RowDefinition Height="*"/>
-    </Grid.RowDefinitions>
-    <StackPanel Orientation="Horizontal" Spacing="10">
-      <ComboBox x:Name="Displays" Header="Output display" MinWidth="230"/>
-      <Button x:Name="Output" Content="Start output" VerticalAlignment="Bottom"/>
-    </StackPanel>
-    <Border Grid.Row="1" x:Name="PreviewBorder" Background="#111827" CornerRadius="8" Padding="20">
-      <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <TextBlock x:Name="Preview" Foreground="White" FontSize="27"
-                   TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"/>
-      </ScrollViewer>
-    </Border>
-    <TextBox Grid.Row="1" x:Name="Draft" Header="Slide text" AcceptsReturn="True"
-             TextWrapping="Wrap" Visibility="Collapsed" VerticalAlignment="Stretch"/>
-  </Grid>
-  <TextBlock Grid.Row="2" x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center"/>
-  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
-    <Button x:Name="Previous" Content="Previous"/>
-    <Button x:Name="Next" Content="Next"/>
-    <Button x:Name="Blackout" Content="Blackout"/>
-    <Button x:Name="Edit" Content="Edit slide…"/>
-    <Button x:Name="Cancel" Content="Cancel" Visibility="Collapsed"/>
-  </StackPanel>
-</Grid>)xaml").as<xaml::FrameworkElement>();
-        smokeStage("Loaded operator XAML.");
-        open = root.FindName(L"Open").as<controls::Button>();
-        paste = root.FindName(L"Paste").as<controls::Button>();
-        save = root.FindName(L"Save").as<controls::Button>();
-        output = root.FindName(L"Output").as<controls::Button>();
-        previous = root.FindName(L"Previous").as<controls::Button>();
-        next = root.FindName(L"Next").as<controls::Button>();
-        blackout = root.FindName(L"Blackout").as<controls::Button>();
-        edit = root.FindName(L"Edit").as<controls::Button>();
-        cancel = root.FindName(L"Cancel").as<controls::Button>();
-        slides = root.FindName(L"Slides").as<controls::ListView>();
-        displays = root.FindName(L"Displays").as<controls::ComboBox>();
-        preview = root.FindName(L"Preview").as<controls::TextBlock>();
-        previewBorder = root.FindName(L"PreviewBorder").as<controls::Border>();
-        draft = root.FindName(L"Draft").as<controls::TextBox>();
-        status = root.FindName(L"Status").as<controls::TextBlock>();
+        auto root = buildLayout();
+        smokeStage("Created operator controls.");
 
         open.Click([this](auto&&, auto&&) { openPresentation(); refresh(); });
         paste.Click([this](auto&&, auto&&) { pasteSlides(); refresh(); });
@@ -217,6 +149,125 @@ public:
     }
 
 private:
+    static controls::Button button(wchar_t const* label) {
+        controls::Button element;
+        element.Content(winrt::box_value(label));
+        return element;
+    }
+
+    static void row(controls::Grid const& grid, xaml::GridUnitType unit) {
+        controls::RowDefinition definition;
+        definition.Height({1, unit});
+        grid.RowDefinitions().Append(definition);
+    }
+
+    static void column(controls::Grid const& grid, double width, xaml::GridUnitType unit) {
+        controls::ColumnDefinition definition;
+        definition.Width({width, unit});
+        grid.ColumnDefinitions().Append(definition);
+    }
+
+    static void place(controls::Grid const& grid, xaml::UIElement const& element, int r, int c = 0) {
+        controls::Grid::SetRow(element, r);
+        controls::Grid::SetColumn(element, c);
+        grid.Children().Append(element);
+    }
+
+    controls::Grid buildLayout() {
+        using xaml::GridUnitType;
+        controls::Grid root;
+        root.Margin({22, 22, 22, 22});
+        root.RowSpacing(14);
+        root.ColumnSpacing(22);
+        row(root, GridUnitType::Auto);
+        row(root, GridUnitType::Star);
+        row(root, GridUnitType::Auto);
+        column(root, 235, GridUnitType::Pixel);
+        column(root, 1, GridUnitType::Star);
+
+        controls::TextBlock title;
+        title.Text(L"Churchfront Screens");
+        title.FontSize(26);
+        controls::Grid::SetColumnSpan(title, 2);
+        place(root, title, 0);
+
+        controls::Grid sidebar;
+        row(sidebar, GridUnitType::Auto);
+        row(sidebar, GridUnitType::Auto);
+        row(sidebar, GridUnitType::Star);
+        sidebar.RowSpacing(10);
+        controls::StackPanel files;
+        files.Spacing(6);
+        open = button(L"Open presentation…");
+        paste = button(L"Paste slides");
+        save = button(L"Save presentation…");
+        for (const auto& item : {open, paste, save}) {
+            item.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
+            files.Children().Append(item);
+        }
+        place(sidebar, files, 0);
+        controls::TextBlock slideLabel;
+        slideLabel.Text(L"Slides");
+        place(sidebar, slideLabel, 1);
+        slides = controls::ListView{};
+        place(sidebar, slides, 2);
+        place(root, sidebar, 1);
+
+        controls::Grid body;
+        row(body, GridUnitType::Auto);
+        row(body, GridUnitType::Star);
+        body.RowSpacing(12);
+        controls::StackPanel outputControls;
+        outputControls.Orientation(controls::Orientation::Horizontal);
+        outputControls.Spacing(10);
+        displays = controls::ComboBox{};
+        displays.Header(winrt::box_value(L"Output display"));
+        displays.MinWidth(230);
+        output = button(L"Start output");
+        output.VerticalAlignment(xaml::VerticalAlignment::Bottom);
+        outputControls.Children().Append(displays);
+        outputControls.Children().Append(output);
+        place(body, outputControls, 0);
+
+        preview = controls::TextBlock{};
+        preview.Foreground(xaml::Media::SolidColorBrush({255, 255, 255, 255}));
+        preview.FontSize(27);
+        preview.TextWrapping(xaml::TextWrapping::Wrap);
+        preview.TextAlignment(xaml::TextAlignment::Center);
+        preview.VerticalAlignment(xaml::VerticalAlignment::Center);
+        controls::ScrollViewer scroll;
+        scroll.Content(preview);
+        previewBorder = controls::Border{};
+        previewBorder.Background(xaml::Media::SolidColorBrush({255, 17, 24, 39}));
+        previewBorder.Padding({20, 20, 20, 20});
+        previewBorder.CornerRadius({8, 8, 8, 8});
+        previewBorder.Child(scroll);
+        place(body, previewBorder, 1);
+
+        draft = controls::TextBox{};
+        draft.Header(winrt::box_value(L"Slide text"));
+        draft.AcceptsReturn(true);
+        draft.TextWrapping(xaml::TextWrapping::Wrap);
+        place(body, draft, 1);
+        place(root, body, 1, 1);
+
+        status = controls::TextBlock{};
+        status.TextWrapping(xaml::TextWrapping::Wrap);
+        status.VerticalAlignment(xaml::VerticalAlignment::Center);
+        place(root, status, 2);
+        controls::StackPanel transport;
+        transport.Orientation(controls::Orientation::Horizontal);
+        transport.Spacing(8);
+        previous = button(L"Previous");
+        next = button(L"Next");
+        blackout = button(L"Blackout");
+        edit = button(L"Edit slide…");
+        cancel = button(L"Cancel");
+        for (const auto& item : {previous, next, blackout, edit, cancel}) transport.Children().Append(item);
+        place(root, transport, 2, 1);
+        return root;
+    }
+
     template<typename Selector>
     static void syncItems(Selector const& selector, HWND source, UINT countMessage, UINT lengthMessage, UINT textMessage, UINT selectionMessage) {
         auto items = selector.Items();
