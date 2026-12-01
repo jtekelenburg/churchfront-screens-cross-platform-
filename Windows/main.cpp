@@ -244,7 +244,11 @@ void editSlide(int index) {
     std::wstring draft(static_cast<size_t>(length) + 1, L'\0');
     draft.resize(GetWindowTextW(show.editor, draft.data(), length + 1));
     auto text = utf8(draft);
-    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+    for (size_t pos = 0; (pos = text.find('\r', pos)) != std::string::npos;) {
+        const size_t count = pos + 1 < text.size() && text[pos + 1] == '\n' ? 2 : 1;
+        text.replace(pos, count, 1, '\n');
+        ++pos;
+    }
     show.presentation.slides[show.editingSlide].text = std::move(text);
     toggleSlideEditor(false);
     SetWindowTextW(show.status, L"Slide text applied.");

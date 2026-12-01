@@ -113,8 +113,11 @@ public:
         editSelected();
         draft.Text(L"Service begins shortly.\r\nPlease take your seats.");
         editSelected();
-        if (show.liveSlide != 0 || preview.Text() != L"Service begins shortly.\nPlease take your seats.") {
+        if (show.liveSlide != 0) {
             throw winrt::hresult_error(E_FAIL, L"Editing a preview unexpectedly changed live output.");
+        }
+        if (preview.Text() != L"Service begins shortly.\nPlease take your seats.") {
+            throw winrt::hresult_error(E_FAIL, L"The editor did not preserve the preview text and its line break.");
         }
         takeSlide(pendingSlide);
         if (show.liveSlide != 1 || goLive.IsEnabled() ||
