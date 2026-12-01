@@ -18,6 +18,7 @@
     <ApplicationType>Windows Store</ApplicationType>
     <ApplicationTypeRevision>10.0</ApplicationTypeRevision>
     <EnableMsixTooling>true</EnableMsixTooling>
+    <RuntimeIdentifiers>win10-x64</RuntimeIdentifiers>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <AppContainerApplication>false</AppContainerApplication>
