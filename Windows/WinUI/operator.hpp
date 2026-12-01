@@ -325,39 +325,22 @@ void refreshWinUI() {
     if (operatorView) operatorView->refresh();
 }
 
-struct ScreensApplication : xaml::ApplicationT<ScreensApplication> {
-    void OnLaunched(xaml::LaunchActivatedEventArgs const&) {
-        try {
-            smokeStage("WinUI OnLaunched.");
-            if (runningSmokeTest()) {
-                UnhandledException([](auto&&, xaml::UnhandledExceptionEventArgs const& error) {
-                    const auto message = winrt::to_string(error.Message());
-                    smokeStage(message.c_str());
-                    ExitProcess(1);
-                });
-            }
-            operatorView = std::make_unique<OperatorView>(GetModuleHandleW(nullptr));
-            if (runningSmokeTest()) operatorView->queueSmokeTest();
-        } catch (winrt::hresult_error const& error) {
-            reportWinUIError(error);
-            ExitProcess(1);
-        }
-    }
-};
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+void launchWinUIOperator() {
     try {
-        winrt::init_apartment(winrt::apartment_type::single_threaded);
-        smokeStage("Starting WinUI.");
-        xaml::Application::Start([](auto&&) {
-            smokeStage("Creating WinUI application.");
-            try { winrt::make<ScreensApplication>(); }
-            catch (winrt::hresult_error const& error) { reportWinUIError(error); ExitProcess(1); }
-        });
+        smokeStage("WinUI OnLaunched.");
+        if (runningSmokeTest()) {
+            xaml::Application::Current().UnhandledException([](auto&&, xaml::UnhandledExceptionEventArgs const& error) {
+                const auto message = winrt::to_string(error.Message());
+                smokeStage(message.c_str());
+                ExitProcess(1);
+            });
+        }
+        operatorView = std::make_unique<OperatorView>(GetModuleHandleW(nullptr));
+        if (runningSmokeTest()) operatorView->queueSmokeTest();
     } catch (winrt::hresult_error const& error) {
         reportWinUIError(error);
-        return 1;
+        ExitProcess(1);
     }
-    return 0;
 }
