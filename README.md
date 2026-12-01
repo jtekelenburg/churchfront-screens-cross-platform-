@@ -14,7 +14,7 @@ It runs on Macs with Apple silicon (M1 or later), macOS 14 or later. Building fr
 
 ## Windows preview
 
-The Windows x64 desktop preview sends text slides to a fullscreen output on the selected monitor.
+The Windows x64 desktop preview uses a native WinUI 3 operator window and sends text slides to a fullscreen output on the selected monitor.
 Open a Churchfront Screens JSON presentation from a Mac library's `Presentations` folder to use its
 saved arrangement and enabled slides. To create slides on Windows, save a UTF-8 `.txt` file and open it
 in the preview. You can also copy text and use **Paste slides** or **Ctrl+V** in the operator window.
@@ -24,16 +24,17 @@ or place a copy in the Mac library's `Presentations` folder while the Mac app is
 For slides created from text, select a slide and choose **Edit slide**. The output changes when you
 choose **Apply text**. The full slide editor, media, themes, and hardware outputs require the Mac app.
 
-Download the native Win32 x64 build from a successful **Windows desktop** workflow run under **Actions**,
+Download the native WinUI 3 x64 build from a successful **Windows desktop** workflow run under **Actions**,
 or build it on Windows with CMake and Visual Studio's Desktop development with C++ workload.
 
 ```powershell
 cmake -S Windows -B Windows/build -A x64
 cmake --build Windows/build --config Release
 ctest --test-dir Windows/build -C Release --output-on-failure
+msbuild Windows/WinUI/ChurchfrontScreens.vcxproj -restore -p:Configuration=Release -p:Platform=x64
 ```
 
-The unsigned executable is written to `Windows/build/Release/ChurchfrontScreens.exe`. Use **Open presentation**, choose a display,
+Run `ChurchfrontScreens.exe` from `Windows/build/winui` with the bundled Windows App SDK files alongside it. Use **Open presentation**, choose a display,
 and click **Start output**. Click a slide or use the arrow keys to navigate. **Blackout** clears the
 output until toggled again. In the fullscreen window, use the arrow keys to navigate, **B** to toggle
 blackout, or **Esc** to close the output.

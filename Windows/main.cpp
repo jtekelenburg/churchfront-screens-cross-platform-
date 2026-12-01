@@ -1,6 +1,15 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <objbase.h>
+#ifdef CUESCREENS_WINUI
+#include <microsoft.ui.xaml.window.h>
+#include <winrt/Microsoft.UI.Xaml.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Markup.h>
+#include <winrt/Windows.System.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -28,7 +37,7 @@ struct Display {
 struct Show {
     HINSTANCE instance{};
     HWND operatorWindow{}, outputWindow{}, slides{}, displays{}, outputToggle{}, previous{}, next{}, blackout{}, status{}, preview{};
-    HWND editor{}, edit{}, cancelEdit{};
+    HWND editor{}, edit{}, cancelEdit{}, dialogOwner{};
     std::vector<Display> monitors;
     Presentation presentation;
     bool canSave = false;
@@ -37,6 +46,16 @@ struct Show {
     bool editing = false;
     bool blackedOut = false;
 } show;
+
+#ifdef CUESCREENS_WINUI
+void refreshWinUI();
+#else
+void refreshWinUI() {}
+#endif
+
+HWND ownerWindow() {
+    return show.dialogOwner ? show.dialogOwner : show.operatorWindow;
+}
 
 std::wstring wide(const std::string& text) {
     if (text.empty() || text.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return {};
@@ -66,6 +85,7 @@ void updatePlayback() {
     EnableWindow(show.blackout, !show.presentation.slides.empty());
     SetWindowTextW(show.blackout, show.blackedOut ? L"Restore output" : L"Blackout");
     if (show.outputWindow) InvalidateRect(show.outputWindow, nullptr, FALSE);
+    refreshWinUI();
 }
 
 void cue(int index) {
@@ -148,7 +168,7 @@ std::wstring readClipboardText(HWND owner) {
 
 void pasteSlides() {
     try {
-        loadPastedSlides(readClipboardText(show.operatorWindow));
+        loadPastedSlides(readClipboardText(ownerWindow()));
     } catch (const std::exception& error) {
         SetWindowTextW(show.status, wide(error.what()).c_str());
     }
@@ -158,7 +178,7 @@ void openPresentation() {
     std::wstring path(32768, L'\0');
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = show.operatorWindow;
+    dialog.hwndOwner = ownerWindow();
     dialog.lpstrFilter = L"Presentation files (*.json; *.txt)\0*.json;*.txt\0"
                          L"Churchfront presentations (*.json)\0*.json\0"
                          L"Plain-text slides (*.txt)\0*.txt\0";
@@ -170,7 +190,7 @@ void openPresentation() {
     try {
         loadPresentation(std::filesystem::path(path.c_str()));
     } catch (const std::exception& error) {
-        MessageBoxW(show.operatorWindow, wide(error.what()).c_str(), L"Could not open presentation", MB_OK | MB_ICONWARNING);
+        MessageBoxW(ownerWindow(), wide(error.what()).c_str(), L"Could not open presentation", MB_OK | MB_ICONWARNING);
     }
 }
 
@@ -251,7 +271,7 @@ void savePresentation() {
     std::wstring path(32768, L'\0');
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = show.operatorWindow;
+    dialog.hwndOwner = ownerWindow();
     dialog.lpstrFilter = L"Churchfront presentations (*.json)\0*.json\0";
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = static_cast<DWORD>(path.size());
@@ -293,7 +313,7 @@ void refreshDisplays() {
     if (found != show.monitors.end()) {
         SendMessageW(show.displays, CB_SETCURSEL, found - show.monitors.begin(), 0);
     } else if (!previousMonitor && !show.monitors.empty()) {
-        const auto operatorMonitor = MonitorFromWindow(show.operatorWindow, MONITOR_DEFAULTTONEAREST);
+        const auto operatorMonitor = MonitorFromWindow(ownerWindow(), MONITOR_DEFAULTTONEAREST);
         const auto external = std::find_if(show.monitors.begin(), show.monitors.end(), [&](const Display& display) {
             return display.handle != operatorMonitor;
         });
@@ -320,7 +340,7 @@ void toggleOutput() {
         SetWindowTextW(show.status, L"Could not open the output window.");
         return;
     }
-    const bool sameDisplay = display.handle == MonitorFromWindow(show.operatorWindow, MONITOR_DEFAULTTONEAREST);
+    const bool sameDisplay = display.handle == MonitorFromWindow(ownerWindow(), MONITOR_DEFAULTTONEAREST);
     ShowWindow(show.outputWindow, sameDisplay ? SW_SHOW : SW_SHOWNOACTIVATE);
     SetWindowTextW(show.outputToggle, L"Stop output");
     EnableWindow(show.displays, FALSE);
@@ -381,6 +401,7 @@ LRESULT CALLBACK outputProcedure(HWND window, UINT message, WPARAM wParam, LPARA
         show.outputWindow = nullptr;
         SetWindowTextW(show.outputToggle, L"Start output");
         EnableWindow(show.displays, TRUE);
+        refreshWinUI();
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
@@ -471,6 +492,7 @@ LRESULT CALLBACK operatorProcedure(HWND window, UINT message, WPARAM wParam, LPA
     case WM_DISPLAYCHANGE:
         if (show.outputWindow) DestroyWindow(show.outputWindow);
         refreshDisplays();
+        refreshWinUI();
         return 0;
     case WM_DESTROY:
         if (show.outputWindow) DestroyWindow(show.outputWindow);
@@ -633,6 +655,8 @@ int main() {
     DestroyWindow(window);
     return 0;
 }
+#elif defined(CUESCREENS_WINUI)
+#include "WinUI/operator.hpp"
 #else
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int command) {
     const auto window = createOperator(instance);

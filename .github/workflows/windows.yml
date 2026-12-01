@@ -32,7 +32,6 @@ jobs:
       - run: cmake --build Windows/build --config Release
       - run: ctest --test-dir Windows/build -C Release --output-on-failure
         env:
-          CUESCREENS_WINDOWS_UI_CAPTURE: ${{ github.workspace }}/Windows/build/windows-ui.bmp
           CUESCREENS_WINDOWS_EXPORT_SAMPLE: ${{ github.workspace }}/Windows/build/windows-export.json
       - uses: actions/upload-artifact@v4
         with:
@@ -40,24 +39,23 @@ jobs:
           path: Windows/build/windows-export.json
           retention-days: 7
           if-no-files-found: error
-      - name: Convert the native Windows screenshot to PNG
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build native WinUI operator
+        run: msbuild Windows/WinUI/ChurchfrontScreens.vcxproj -restore -m -p:Configuration=Release -p:Platform=x64
+      - name: Launch WinUI and load a test presentation
+        env:
+          CUESCREENS_WINUI_SMOKE: 1
         run: |
-          Add-Type -AssemblyName System.Drawing
-          $image = [System.Drawing.Image]::FromFile((Resolve-Path 'Windows/build/windows-ui.bmp').Path)
-          try {
-            $image.Save((Join-Path $PWD 'Windows/build/windows-ui.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-          } finally {
-            $image.Dispose()
+          $app = Start-Process Windows/build/winui/ChurchfrontScreens.exe -PassThru
+          if (-not $app.WaitForExit(30000)) {
+            $app.Kill()
+            throw 'The WinUI smoke test timed out.'
           }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-ui-screenshot
-          path: Windows/build/windows-ui.png
-          if-no-files-found: error
+          if ($app.ExitCode -ne 0) { throw "WinUI smoke test exited with $($app.ExitCode)." }
       - name: Collect application and notices
         run: |
           New-Item -ItemType Directory -Path Windows/build/artifact
-          Copy-Item Windows/build/Release/ChurchfrontScreens.exe Windows/build/artifact
+          Copy-Item Windows/build/winui/* Windows/build/artifact -Recurse
           Copy-Item LICENSE Windows/build/artifact/LICENSE.txt
           Copy-Item NOTICE Windows/build/artifact/NOTICE.txt
           Copy-Item Windows/build/_deps/nlohmann_json-src/LICENSE.MIT Windows/build/artifact/nlohmann-json-LICENSE.txt
