@@ -167,7 +167,7 @@ private:
         grid.ColumnDefinitions().Append(definition);
     }
 
-    static void place(controls::Grid const& grid, xaml::UIElement const& element, int r, int c = 0) {
+    static void place(controls::Grid const& grid, xaml::FrameworkElement const& element, int r, int c = 0) {
         controls::Grid::SetRow(element, r);
         controls::Grid::SetColumn(element, c);
         grid.Children().Append(element);
