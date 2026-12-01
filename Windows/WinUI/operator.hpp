@@ -115,10 +115,10 @@ public:
             throw winrt::hresult_error(E_FAIL, L"The WinUI operator did not render the loaded presentation.");
         }
         smokeStage("Loaded the presentation into the WinUI operator.");
-        wchar_t captureReady[32768]{};
-        const auto length = GetEnvironmentVariableW(L"CUESCREENS_WINUI_CAPTURE_READY", captureReady, 32768);
+        wchar_t capturePath[32768]{};
+        const auto length = GetEnvironmentVariableW(L"CUESCREENS_WINUI_CAPTURE", capturePath, 32768);
         if (length == 0) ExitProcess(0);
-        if (length >= 32768) throw winrt::hresult_error(E_FAIL, L"The screenshot signal path is too long.");
+        if (length >= 32768) throw winrt::hresult_error(E_FAIL, L"The screenshot path is too long.");
 
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -128,10 +128,48 @@ public:
                           work.top + (work.bottom - work.top - height) / 2, width, height, SWP_SHOWWINDOW)) {
             winrt::throw_last_error();
         }
-        std::ofstream ready{std::filesystem::path(captureReady)};
-        ready << "ready\n";
-        ready.close();
-        if (!ready) throw winrt::hresult_error(E_FAIL, L"Could not signal that the screenshot is ready.");
+        captureOperator(std::filesystem::path(capturePath));
+    }
+
+    winrt::fire_and_forget captureOperator(std::filesystem::path destination) {
+        try {
+            const auto content = window.Content().as<controls::Grid>();
+            const auto background = content.ActualTheme() == xaml::ElementTheme::Dark
+                ? winrt::Windows::UI::Color{255, 32, 32, 32} : winrt::Windows::UI::Color{255, 249, 249, 249};
+            content.Background(xaml::Media::SolidColorBrush(background));
+            content.UpdateLayout();
+            xaml::Media::Imaging::RenderTargetBitmap bitmap;
+            co_await bitmap.RenderAsync(content);
+            const auto width = bitmap.PixelWidth();
+            const auto height = bitmap.PixelHeight();
+            const auto buffer = co_await bitmap.GetPixelsAsync();
+            byte* pixels = nullptr;
+            winrt::check_hresult(buffer.as<::Windows::Storage::Streams::IBufferByteAccess>()->Buffer(&pixels));
+            const auto bytes = static_cast<DWORD>(width * height * 4);
+            if (width <= 0 || height <= 0 || !pixels || buffer.Length() < bytes) {
+                throw winrt::hresult_error(E_FAIL, L"WinUI returned an empty screenshot.");
+            }
+
+            BITMAPFILEHEADER fileHeader{};
+            fileHeader.bfType = 0x4d42;
+            fileHeader.bfOffBits = sizeof(fileHeader) + sizeof(BITMAPINFOHEADER);
+            fileHeader.bfSize = fileHeader.bfOffBits + bytes;
+            BITMAPINFOHEADER bitmapHeader{};
+            bitmapHeader.biSize = sizeof(bitmapHeader);
+            bitmapHeader.biWidth = width;
+            bitmapHeader.biHeight = -height;
+            bitmapHeader.biPlanes = 1;
+            bitmapHeader.biBitCount = 32;
+            std::ofstream file(destination, std::ios::binary);
+            file.write(reinterpret_cast<const char*>(&fileHeader), sizeof(fileHeader));
+            file.write(reinterpret_cast<const char*>(&bitmapHeader), sizeof(bitmapHeader));
+            file.write(reinterpret_cast<const char*>(pixels), bytes);
+            file.close();
+            if (!file) throw winrt::hresult_error(E_FAIL, L"Could not write the WinUI screenshot.");
+            ExitProcess(0);
+        } catch (winrt::hresult_error const& error) {
+            reportWinUIError(error);
+        }
     }
 
     void queueSmokeTest() {
