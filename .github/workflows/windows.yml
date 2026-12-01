@@ -32,12 +32,27 @@ jobs:
       - run: cmake --build Windows/build --config Release
       - run: ctest --test-dir Windows/build -C Release --output-on-failure
         env:
+          CUESCREENS_WINDOWS_UI_CAPTURE: ${{ github.workspace }}/Windows/build/windows-ui.bmp
           CUESCREENS_WINDOWS_EXPORT_SAMPLE: ${{ github.workspace }}/Windows/build/windows-export.json
       - uses: actions/upload-artifact@v4
         with:
           name: windows-export-sample
           path: Windows/build/windows-export.json
           retention-days: 7
+          if-no-files-found: error
+      - name: Convert the native Windows screenshot to PNG
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $image = [System.Drawing.Image]::FromFile((Resolve-Path 'Windows/build/windows-ui.bmp').Path)
+          try {
+            $image.Save((Join-Path $PWD 'Windows/build/windows-ui.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          } finally {
+            $image.Dispose()
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-screenshot
+          path: Windows/build/windows-ui.png
           if-no-files-found: error
       - name: Collect application and notices
         run: |

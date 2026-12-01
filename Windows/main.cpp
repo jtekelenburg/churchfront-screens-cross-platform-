@@ -500,6 +500,43 @@ HWND createOperator(HINSTANCE instance) {
 }
 
 #ifdef CUESCREENS_WINDOW_SMOKE_TEST
+void captureOperator(HWND window, const std::filesystem::path& destination) {
+    RECT rect{};
+    GetWindowRect(window, &rect);
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+    BITMAPINFO bitmap{};
+    bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bitmap.bmiHeader.biWidth = width;
+    bitmap.bmiHeader.biHeight = -height;
+    bitmap.bmiHeader.biPlanes = 1;
+    bitmap.bmiHeader.biBitCount = 32;
+    HDC screen = GetDC(window);
+    HDC canvas = CreateCompatibleDC(screen);
+    void* pixels = nullptr;
+    HBITMAP image = CreateDIBSection(screen, &bitmap, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    ReleaseDC(window, screen);
+    HGDIOBJ previous = canvas && image ? SelectObject(canvas, image) : nullptr;
+    const bool captured = previous && PrintWindow(window, canvas, 0);
+    BITMAPFILEHEADER fileHeader{};
+    fileHeader.bfType = 0x4d42;
+    fileHeader.bfOffBits = sizeof(fileHeader) + sizeof(bitmap.bmiHeader);
+    const auto pixelBytes = static_cast<DWORD>(width * height * 4);
+    fileHeader.bfSize = fileHeader.bfOffBits + pixelBytes;
+    std::ofstream file;
+    if (captured) {
+        file.open(destination, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(&fileHeader), sizeof(fileHeader));
+        file.write(reinterpret_cast<const char*>(&bitmap.bmiHeader), sizeof(bitmap.bmiHeader));
+        file.write(static_cast<const char*>(pixels), pixelBytes);
+        file.close();
+    }
+    if (previous) SelectObject(canvas, previous);
+    if (image) DeleteObject(image);
+    if (canvas) DeleteDC(canvas);
+    if (!captured || !file) throw std::runtime_error("Could not capture the Windows operator window.");
+}
+
 int main() {
     const auto window = createOperator(GetModuleHandleW(nullptr));
     if (!window) {
@@ -564,6 +601,14 @@ int main() {
         cue(1);
         click(editButton);
         SetWindowTextW(show.editor, L"Encore again");
+        wchar_t screenshotPath[32768]{};
+        const auto screenshotLength = GetEnvironmentVariableW(L"CUESCREENS_WINDOWS_UI_CAPTURE", screenshotPath, 32768);
+        if (screenshotLength > 0) {
+            require(screenshotLength < 32768, "The screenshot path is too long.");
+            ShowWindow(window, SW_SHOWNORMAL);
+            UpdateWindow(window);
+            captureOperator(window, screenshotPath);
+        }
         click(editButton);
         saveTextPresentation(saved);
         require(show.savedTextPresentation.at("id") == originalID, "Saving edited text should preserve the presentation ID.");
