@@ -23,7 +23,8 @@ Use **Save presentation** to save imported or pasted text as Churchfront JSON. R
 or place a copy in the Mac library's `Presentations` folder while the Mac app is closed.
 For slides created from text or reopened from a Windows text export, select a slide and choose **Edit slide**.
 Choose **Apply text** to update the selected slide. **Duplicate slide** adds a copy in the same section
-and selects it in preview. **Remove slide** removes a previewed slide after confirmation. The full slide editor, media, themes, and hardware outputs require the Mac app.
+and selects it in preview. **Remove slide** removes a previewed slide after confirmation.
+Use **Move up** and **Move down** to reorder editable slides within a section. The full slide editor, media, themes, and hardware outputs require the Mac app.
 
 Download the native WinUI 3 x64 build from a successful **Windows desktop** workflow run under **Actions**,
 or build it on Windows with CMake and Visual Studio's Desktop development with C++ workload.

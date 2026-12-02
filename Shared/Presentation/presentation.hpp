@@ -217,3 +217,15 @@ inline void removeTextExportSlide(nlohmann::json& document, size_t index) {
     if (slides.size() == 1) groups.erase(group);
     else slides.erase(row);
 }
+
+inline bool canSwapTextExportSlides(const nlohmann::json& document, size_t first, size_t second) {
+    return textExportSlidePosition(document, first).first == textExportSlidePosition(document, second).first;
+}
+
+inline void swapTextExportSlides(nlohmann::json& document, size_t first, size_t second) {
+    const auto [group, firstRow] = textExportSlidePosition(document, first);
+    const auto [otherGroup, secondRow] = textExportSlidePosition(document, second);
+    if (group != otherGroup) throw std::invalid_argument("Slides can only move within their section.");
+    auto& slides = document.at("groups")[group].at("slides");
+    std::swap(slides[firstRow], slides[secondRow]);
+}

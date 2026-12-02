@@ -22,6 +22,8 @@ typedef struct {
 typedef bool (*CSSlideEnabled)(const void *context, ptrdiff_t index);
 
 bool cs_valid_slide(ptrdiff_t count, ptrdiff_t index);
+// Returns the new position of index after moving from to the destination to.
+ptrdiff_t cs_index_after_slide_move(ptrdiff_t index, ptrdiff_t from, ptrdiff_t to);
 CSGroupSlide cs_group_slide(const size_t *group_sizes, size_t group_count, size_t index);
 ptrdiff_t cs_first_enabled_slide(ptrdiff_t count, ptrdiff_t index, ptrdiff_t step,
                                 const void *context, CSSlideEnabled enabled);

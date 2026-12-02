@@ -253,6 +253,24 @@ bool removeSlide(int index) {
     return true;
 }
 
+bool canMoveSlide(int from, int to) {
+    const auto& slides = show.presentation.slides;
+    return show.canSave && !show.editing && (to == from - 1 || to == from + 1) &&
+        cs_valid_slide(slides.size(), from) && cs_valid_slide(slides.size(), to) &&
+        slides[from].section == slides[to].section &&
+        (show.savedTextPresentation.is_null() || canSwapTextExportSlides(show.savedTextPresentation, from, to));
+}
+
+bool moveSlide(int from, int to) {
+    if (!canMoveSlide(from, to)) return false;
+    if (!show.savedTextPresentation.is_null()) swapTextExportSlides(show.savedTextPresentation, from, to);
+    auto& slides = show.presentation.slides;
+    std::swap(slides[from], slides[to]);
+    show.liveSlide = static_cast<int>(cs_index_after_slide_move(show.liveSlide, from, to));
+    refreshSlideList();
+    return true;
+}
+
 void toggleSlideEditor(bool editing) {
     show.editing = editing;
     if (!editing) show.editingSlide = -1;
@@ -725,7 +743,15 @@ int main() {
                 show.presentation.slides[0].text == show.presentation.slides[1].text &&
                 savedSlides[0].at("id") != savedSlides[1].at("id"),
             "The duplicated slide should reopen with its own saved ID.");
-        const auto remainingID = savedSlides[0].at("id");
+        const auto movedID = savedSlides[0].at("id");
+        cue(0);
+        require(moveSlide(0, 1) && show.liveSlide == 1 && liveText() == L"Caf\u00e9 \U0001f3b5" && !moveSlide(1, 2),
+            "Reordering within a section should preserve live output, and crossing sections should be unavailable.");
+        saveTextPresentation(saved);
+        loadPresentation(saved);
+        const auto& reordered = show.savedTextPresentation.at("groups").front().at("slides");
+        require(reordered[1].at("id") == movedID, "A moved slide should keep its ID when saved.");
+        const auto remainingID = reordered[0].at("id");
         cue(1);
         require(!removeSlide(1) && removeSlide(0) && show.liveSlide == 0 && liveText() == L"Caf\u00e9 \U0001f3b5",
             "Removing an earlier slide should preserve the live slide and its text.");

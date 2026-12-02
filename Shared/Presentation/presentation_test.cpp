@@ -81,6 +81,14 @@ int main() {
     check(remainingGroups.size() == 1 && remainingGroups.front().at("slides").size() == 2 &&
           remainingGroups.front().at("slides").front().at("id") == firstID,
           "Removal should drop empty sections and preserve remaining slide IDs.");
+    auto reordered = exported;
+    const auto verseID = reordered.at("groups").front().at("slides").front().at("id");
+    check(canSwapTextExportSlides(reordered, 0, 1) && !canSwapTextExportSlides(reordered, 1, 2),
+          "Only slides within the same section should be eligible to swap.");
+    swapTextExportSlides(reordered, 0, 1);
+    check(reordered.at("groups").front().at("slides")[1].at("id") == verseID &&
+          cs_index_after_slide_move(0, 0, 1) == 1 && cs_index_after_slide_move(1, 0, 1) == 0,
+          "Moving a slide should preserve its saved ID and shift the live index correctly.");
     std::istringstream emptyText("[Verse]\r\n\r\n");
     try {
         readTextPresentation(emptyText, "Empty");

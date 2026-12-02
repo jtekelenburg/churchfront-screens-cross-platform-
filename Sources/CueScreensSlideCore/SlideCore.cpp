@@ -9,6 +9,13 @@ bool cs_valid_slide(ptrdiff_t count, ptrdiff_t index) {
     return index >= 0 && index < count;
 }
 
+ptrdiff_t cs_index_after_slide_move(ptrdiff_t index, ptrdiff_t from, ptrdiff_t to) {
+    if (index == from) return to;
+    if (from < index && index <= to) return index - 1;
+    if (to <= index && index < from) return index + 1;
+    return index;
+}
+
 CSGroupSlide cs_group_slide(const size_t *group_sizes, size_t group_count, size_t index) {
     for (size_t group = 0; group < group_count; ++group) {
         if (index < group_sizes[group]) {

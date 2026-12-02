@@ -64,6 +64,8 @@ public:
         edit.Click([this](auto&&, auto&&) { editSelected(); });
         duplicate.Click([this](auto&&, auto&&) { duplicateSelected(); });
         remove.Click([this](auto&&, auto&&) { confirmRemoval(previewIndex()); });
+        moveUp.Click([this](auto&&, auto&&) { moveSelected(-1); });
+        moveDown.Click([this](auto&&, auto&&) { moveSelected(1); });
         cancel.Click([](auto&&, auto&&) { toggleSlideEditor(false); });
         slides.SelectionChanged([this](auto&&, auto&&) {
             if (!refreshing) {
@@ -135,7 +137,14 @@ public:
         if (canRemoveSlide(show.liveSlide) || !remove.IsEnabled()) {
             throw winrt::hresult_error(E_FAIL, L"Only a non-live slide should be eligible for removal.");
         }
-        removeSelected(1);
+        if (!moveUp.IsEnabled() || moveDown.IsEnabled()) {
+            throw winrt::hresult_error(E_FAIL, L"A duplicate should move within its section only.");
+        }
+        moveSelected(-1);
+        if (previewIndex() != 0 || show.liveSlide != 2 || !moveDown.IsEnabled()) {
+            throw winrt::hresult_error(E_FAIL, L"Moving a preview should preserve the live slide and select the new position.");
+        }
+        removeSelected(0);
         if (slides.Items().Size() != 2 || show.liveSlide != 1 ||
             liveText() != L"Service begins shortly.\nPlease take your seats.") {
             throw winrt::hresult_error(E_FAIL, L"Removing an earlier slide should leave the current slide live.");
@@ -208,6 +217,8 @@ public:
         edit.IsEnabled(show.canSave && index >= 0);
         duplicate.IsEnabled(!show.editing && show.canSave && index >= 0);
         remove.IsEnabled(canRemoveSlide(index));
+        moveUp.IsEnabled(canMoveSlide(index, index - 1));
+        moveDown.IsEnabled(canMoveSlide(index, index + 1));
         edit.Content(winrt::box_value(show.editing ? L"Apply text" : L"Edit slide…"));
         cancel.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         draft.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
@@ -232,6 +243,20 @@ private:
             if (inserted < 0) return;
             pendingSlide = inserted;
             SetWindowTextW(show.status, L"Duplicated slide ready to edit or send live.");
+            updatePlayback();
+        } catch (const std::exception& error) {
+            SetWindowTextW(show.status, wide(error.what()).c_str());
+            refresh();
+        }
+    }
+
+    void moveSelected(int direction) {
+        const int index = previewIndex();
+        const int destination = index + direction;
+        try {
+            if (!moveSlide(index, destination)) return;
+            pendingSlide = destination;
+            SetWindowTextW(show.status, L"Slide moved.");
             updatePlayback();
         } catch (const std::exception& error) {
             SetWindowTextW(show.status, wide(error.what()).c_str());
@@ -346,6 +371,14 @@ private:
             item.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
             files.Children().Append(item);
         }
+        controls::StackPanel reorder;
+        reorder.Orientation(controls::Orientation::Horizontal);
+        reorder.Spacing(6);
+        moveUp = button(L"Move up");
+        moveDown = button(L"Move down");
+        reorder.Children().Append(moveUp);
+        reorder.Children().Append(moveDown);
+        files.Children().Append(reorder);
         place(sidebar, files, 0);
         controls::TextBlock slideLabel;
         slideLabel.Text(L"Slides");
@@ -448,6 +481,7 @@ private:
     int pendingSlide = -1;
     controls::Button open{nullptr}, paste{nullptr}, save{nullptr}, output{nullptr}, previous{nullptr}, next{nullptr};
     controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr}, remove{nullptr};
+    controls::Button moveUp{nullptr}, moveDown{nullptr};
     controls::ListView slides{nullptr};
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
