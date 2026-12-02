@@ -8,6 +8,12 @@ final class LyricTextParserTests: XCTestCase {
         XCTAssertEqual(sections.map(\.slides), [["First line\nSecond line", "Third line"], ["Sing together"]])
     }
 
+    func testUTF8BOMMixedLineEndingsAndUnterminatedLastLine() {
+        let sections = LyricTextParser.parse("\u{FEFF}[Verse]\r\nCafé\n🎵\r\n\r\nEncore")
+        XCTAssertEqual(sections.map(\.name), ["Verse"])
+        XCTAssertEqual(sections.map(\.slides), [["Café\n🎵", "Encore"]])
+    }
+
     func testSlideLineLimitAndCustomSectionName() {
         let sections = LyricTextParser.parse("[Response]\nOne\nTwo\nThree", linesPerSlide: 2)
         XCTAssertEqual(sections.map(\.name), ["Response"])

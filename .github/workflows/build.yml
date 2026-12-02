@@ -14,6 +14,7 @@ jobs:
       - run: swift test
 
   build:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip mac]')
     # SpeechAnalyzer requires the macOS 26 SDK to compile. Xcode 26.3 on the macOS 15 runner provides it.
     runs-on: macos-15
     env:

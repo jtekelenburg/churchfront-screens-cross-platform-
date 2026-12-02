@@ -1,4 +1,5 @@
 import Foundation
+import CueScreensSlideCore
 
 /// Turns pasted lyrics into groups and slides.
 ///
@@ -59,15 +60,21 @@ public enum LyricTextParser {
             current = nil
         }
 
-        for raw in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if let name = sectionName(line) {
-                flushGroup()
-                current = Section(name: name, slides: [])
-            } else if line.isEmpty {
-                flushStanza()
-            } else {
-                stanza.append(line)
+        let utf8 = Array(text.utf8)
+        utf8.withUnsafeBufferPointer { bytes in
+            var cursor = 0
+            var range = CSTextLine()
+            while cs_next_text_line(bytes.baseAddress, bytes.count, &cursor, &range) {
+                let raw = String(decoding: bytes[range.start..<(range.start + range.length)], as: UTF8.self)
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                if let name = sectionName(line) {
+                    flushGroup()
+                    current = Section(name: name, slides: [])
+                } else if line.isEmpty {
+                    flushStanza()
+                } else {
+                    stanza.append(line)
+                }
             }
         }
         flushGroup()

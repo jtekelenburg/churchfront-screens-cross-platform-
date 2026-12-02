@@ -94,6 +94,7 @@ jobs:
           if-no-files-found: error
 
   mac-import:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip mac]')
     needs: package
     runs-on: macos-26
     steps:

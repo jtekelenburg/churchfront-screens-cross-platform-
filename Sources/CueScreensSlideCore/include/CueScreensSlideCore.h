@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct {
     ptrdiff_t group;
@@ -52,6 +53,26 @@ static inline CSSlideRemoval cs_plan_slide_removal(ptrdiff_t count, ptrdiff_t in
         result.live_index = index == live_index ? -1 : live_index - 1;
     }
     return result;
+}
+
+typedef struct {
+    size_t start;
+    size_t length;
+} CSTextLine;
+
+// The caller owns the input and starts the cursor at zero. A UTF-8 BOM is
+// skipped on the first line. LF and CRLF delimit lines.
+static inline bool cs_next_text_line(const uint8_t *bytes, size_t count, size_t *cursor, CSTextLine *line) {
+    size_t start = *cursor;
+    if (start == 0 && count >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) start = 3;
+    if (start >= count) return false;
+    size_t end = start;
+    while (end < count && bytes[end] != '\n') ++end;
+    *cursor = end < count ? end + 1 : end;
+    if (end < count && end > start && bytes[end - 1] == '\r') --end;
+    line->start = start;
+    line->length = end - start;
+    return true;
 }
 
 #endif

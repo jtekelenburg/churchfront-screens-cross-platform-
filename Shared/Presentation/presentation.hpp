@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <istream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -137,11 +138,13 @@ inline Presentation readTextPresentation(std::istream& stream, std::string title
         slide.clear();
     };
 
-    std::string line;
-    bool firstLine = true;
-    while (std::getline(stream, line)) {
-        if (firstLine && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
-        firstLine = false;
+    const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    if (stream.bad()) throw std::runtime_error("Could not read the selected text file.");
+    const auto* bytes = reinterpret_cast<const uint8_t*>(text.data());
+    size_t cursor = 0;
+    CSTextLine range{};
+    while (cs_next_text_line(bytes, text.size(), &cursor, &range)) {
+        const auto line = text.substr(range.start, range.length);
         const auto start = line.find_first_not_of(" \t\r");
         if (start == std::string::npos) {
             flushSlide();
@@ -157,7 +160,6 @@ inline Presentation readTextPresentation(std::istream& stream, std::string title
             slide += words;
         }
     }
-    if (stream.bad()) throw std::runtime_error("Could not read the selected text file.");
     flushSlide();
     if (presentation.slides.empty()) throw std::runtime_error("The text file contains no slides.");
     return presentation;
