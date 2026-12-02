@@ -585,9 +585,7 @@ final class Store {
 
     func saveNow() {
         guard !Store.readOnly else { dirty.removeAll(); showDirty = false; return }
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        enc.dateEncodingStrategy = .iso8601
+        let enc = PresentationFile.encoder()
         // What fails to write stays dirty, so the next save tries it again.
         var failed = Set<UUID>()
         for id in dirty {

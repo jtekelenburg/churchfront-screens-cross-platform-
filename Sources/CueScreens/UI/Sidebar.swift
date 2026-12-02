@@ -347,6 +347,8 @@ struct Sidebar: View {
             store.update(c)
         }
         Button("Export…") { export([.presentation(p.id)]) }
+        Button("Export Presentation JSON…") { exportPresentationJSON(p.id) }
+            .help("Save a single presentation for text playback on Windows")
         Divider()
         Button("Delete…", role: .destructive) {
             guard ui.allows(.editLibrary) else { return }
@@ -457,6 +459,21 @@ struct Sidebar: View {
             report = text
         } catch {
             report = "Could not export: \(error.localizedDescription)"
+        }
+    }
+
+    private func exportPresentationJSON(_ id: UUID) {
+        guard let presentation = store.presentation(id) else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = PresentationFile.windowsSafeName(store.fileName(for: presentation))
+        panel.message = "Open this JSON file in Churchfront Screens on Windows for text playback."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try PresentationFile.write(presentation, to: url)
+            report = "Saved \(url.lastPathComponent)."
+        } catch {
+            report = "Could not export the presentation. \(error.localizedDescription)"
         }
     }
 

@@ -40,6 +40,19 @@ enum WindowsExportSelfTest {
               slides.map(\.slide.plainText) == ["Café 🎵", "Encore again"] else {
             throw Failure("The library did not preserve section order and slide text.")
         }
+        guard PresentationFile.windowsSafeName("CON.json") == "_CON.json",
+              PresentationFile.windowsSafeName("Songs? Sunday.json") == "Songs- Sunday.json" else {
+            throw Failure("The export name was not safe to copy to Windows.")
+        }
+        let exportedAgain = root.appendingPathComponent("mac-export.json")
+        try PresentationFile.write(presentation, to: exportedAgain)
+        let reopened = try TextImport.any(url: exportedAgain)
+        guard reopened.id == exportedID,
+              reopened.groups.map(\.id) == presentation.groups.map(\.id),
+              reopened.ordered().map(\.slide.id) == slides.map(\.slide.id),
+              reopened.ordered().map(\.slide.plainText) == slides.map(\.slide.plainText) else {
+            throw Failure("Re-exporting from the Mac did not preserve presentation identity and slide content.")
+        }
     }
 
     private struct Failure: LocalizedError {
