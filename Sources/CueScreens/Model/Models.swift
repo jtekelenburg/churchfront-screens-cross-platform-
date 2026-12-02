@@ -1,4 +1,5 @@
 import Foundation
+import CueScreensCore
 import SwiftUI
 
 // MARK: - Basics
@@ -459,7 +460,8 @@ struct Presentation: Codable, Hashable, Identifiable {
     func ordered() -> [PlaySlide] {
         let groupOrder: [SlideGroup]
         if let aid = arrangementID, let arr = arrangements.first(where: { $0.id == aid }) {
-            groupOrder = arr.groupIDs.compactMap { gid in groups.first { $0.id == gid } }
+            groupOrder = SlideSequence.arrangedGroupIndices(groups: groups.map(\.id), requests: arr.groupIDs)
+                .map { groups[$0] }
         } else {
             groupOrder = groups
         }

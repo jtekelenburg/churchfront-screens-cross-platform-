@@ -48,34 +48,43 @@ inline Presentation readPresentation(const nlohmann::json& document) {
         throw std::runtime_error("Choose a Churchfront Screens presentation JSON file.");
     }
 
-    std::vector<const nlohmann::json*> groupOrder;
     const auto selected = identifier(textField(document, "arrangementID"));
     const auto& arrangements = field(document, "arrangements");
     const auto arrangement = std::find_if(arrangements.begin(), arrangements.end(), [&](const auto& entry) {
         return !selected.empty() && identifier(textField(entry, "id")) == selected;
     });
+    std::vector<size_t> groupOrder;
     if (arrangements.is_array() && arrangement != arrangements.end()) {
         const auto& groupIDs = field(*arrangement, "groupIDs");
-        if (groupIDs.is_array()) {
+        if (groupIDs.is_array() && !groupIDs.empty()) {
+            struct Keys {
+                std::string bytes;
+                std::vector<CSGroupKey> entries;
+                void append(std::string value) {
+                    entries.push_back({bytes.size(), value.size()});
+                    bytes += value;
+                }
+                const uint8_t* data() const { return reinterpret_cast<const uint8_t*>(bytes.data()); }
+            } available, requested;
+            for (const auto& group : groups) available.append(identifier(textField(group, "id")));
             for (const auto& id : groupIDs) {
-                if (!id.is_string()) continue;
-                const auto key = identifier(id.get<std::string>());
-                if (key.empty()) continue;
-                const auto group = std::find_if(groups.begin(), groups.end(), [&](const auto& entry) {
-                    return identifier(textField(entry, "id")) == key;
-                });
-                if (group != groups.end()) groupOrder.push_back(&*group);
+                requested.append(id.is_string() ? identifier(id.get<std::string>()) : std::string{});
             }
+            groupOrder.resize(requested.entries.size());
+            const auto count = cs_arranged_group_order(available.data(), available.entries.data(), available.entries.size(),
+                requested.data(), requested.entries.data(), requested.entries.size(), groupOrder.data());
+            groupOrder.resize(count);
         }
     } else {
-        for (const auto& group : groups) groupOrder.push_back(&group);
+        for (size_t index = 0; index < groups.size(); ++index) groupOrder.push_back(index);
     }
 
     Presentation presentation{textField(document, "name"), {}};
-    for (const auto* group : groupOrder) {
-        const auto& slides = field(*group, "slides");
+    for (const auto index : groupOrder) {
+        const auto& group = groups[index];
+        const auto& slides = field(group, "slides");
         if (!slides.is_array()) continue;
-        const auto section = textField(*group, "name");
+        const auto section = textField(group, "name");
         for (const auto& slide : slides) {
             if (!slide.is_object() || field(slide, "enabled") == false) continue;
             Slide output{section, textField(slide, "label"), {}};

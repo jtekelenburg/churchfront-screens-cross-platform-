@@ -31,6 +31,17 @@ CSSlideRemoval cs_plan_slide_removal(ptrdiff_t count, ptrdiff_t index, ptrdiff_t
 typedef struct {
     size_t start;
     size_t length;
+} CSGroupKey;
+
+// Output has room for request_count indices. Missing keys are skipped and
+// repeated keys keep their occurrence. Duplicate source keys use the first.
+size_t cs_arranged_group_order(const uint8_t *group_bytes, const CSGroupKey *groups, size_t group_count,
+                               const uint8_t *request_bytes, const CSGroupKey *requests, size_t request_count,
+                               size_t *indices);
+
+typedef struct {
+    size_t start;
+    size_t length;
 } CSTextLine;
 
 // The caller owns the input and starts the cursor at zero. A UTF-8 BOM is

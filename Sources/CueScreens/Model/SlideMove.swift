@@ -1,4 +1,5 @@
 import Foundation
+import CueScreensCore
 
 /// Moving slides by hand in the slide grid. A song moves whole sections, so its
 /// words stay together; every other presentation moves one slide at a time.
@@ -75,10 +76,11 @@ extension Presentation {
     /// The groups in play order, as `ordered` walks them: the arrangement's (its
     /// index, and only groups that exist), else as written.
     private func groupSequence(_ arrangement: UUID?) -> (Int?, [UUID]) {
+        let ids = groups.map(\.id)
         if let a = arrangement, let ai = arrangements.firstIndex(where: { $0.id == a }) {
-            let known = Set(groups.map(\.id))
-            return (ai, arrangements[ai].groupIDs.filter { known.contains($0) })
+            let order = SlideSequence.arrangedGroupIndices(groups: ids, requests: arrangements[ai].groupIDs)
+            return (ai, order.map { ids[$0] })
         }
-        return (nil, groups.map(\.id))
+        return (nil, ids)
     }
 }

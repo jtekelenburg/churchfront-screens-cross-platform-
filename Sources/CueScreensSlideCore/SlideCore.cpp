@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
 bool cs_valid_slide(ptrdiff_t count, ptrdiff_t index) {
@@ -40,6 +41,27 @@ CSSlideRemoval cs_plan_slide_removal(ptrdiff_t count, ptrdiff_t index, ptrdiff_t
         result.live_index = index == live_index ? -1 : live_index - 1;
     }
     return result;
+}
+
+size_t cs_arranged_group_order(const uint8_t *group_bytes, const CSGroupKey *groups, size_t group_count,
+                               const uint8_t *request_bytes, const CSGroupKey *requests, size_t request_count,
+                               size_t *indices) {
+    const auto key = [](const uint8_t *bytes, CSGroupKey entry) -> std::string_view {
+        if (!entry.length) return {};
+        return {reinterpret_cast<const char *>(bytes + entry.start), entry.length};
+    };
+    size_t written = 0;
+    for (size_t i = 0; i < request_count; ++i) {
+        if (!requests[i].length) continue;
+        const auto wanted = key(request_bytes, requests[i]);
+        for (size_t j = 0; j < group_count; ++j) {
+            if (key(group_bytes, groups[j]) == wanted) {
+                indices[written++] = j;
+                break;
+            }
+        }
+    }
+    return written;
 }
 
 bool cs_next_text_line(const uint8_t *bytes, size_t count, size_t *cursor, CSTextLine *line) {
