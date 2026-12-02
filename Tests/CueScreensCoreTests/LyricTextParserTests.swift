@@ -14,6 +14,12 @@ final class LyricTextParserTests: XCTestCase {
         XCTAssertEqual(sections.map(\.slides), [["Café\n🎵", "Encore"]])
     }
 
+    func testRepeatedSectionsUseUnicodeEquality() {
+        let sections = LyricTextParser.parse("[Chorus]\nCafé\n[Chorus]\nCafe\u{301}")
+        XCTAssertEqual(sections.count, 1)
+        XCTAssertEqual(sections.first?.slides, ["Café"])
+    }
+
     func testSlideLineLimitAndCustomSectionName() {
         let sections = LyricTextParser.parse("[Response]\nOne\nTwo\nThree", linesPerSlide: 2)
         XCTAssertEqual(sections.map(\.name), ["Response"])

@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -130,37 +131,33 @@ inline bool isEditableTextExport(const nlohmann::json& document) {
 
 inline Presentation readTextPresentation(std::istream& stream, std::string title) {
     Presentation presentation{std::move(title), {}};
-    std::string section;
-    std::string slide;
-    const auto flushSlide = [&] {
-        if (slide.empty()) return;
-        presentation.slides.push_back({section, {}, std::move(slide)});
-        slide.clear();
-    };
-
     const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
     if (stream.bad()) throw std::runtime_error("Could not read the selected text file.");
     const auto* bytes = reinterpret_cast<const uint8_t*>(text.data());
     size_t cursor = 0;
     CSTextLine range{};
+    std::vector<CSLyricToken> tokens;
     while (cs_next_text_line(bytes, text.size(), &cursor, &range)) {
-        const auto line = text.substr(range.start, range.length);
+        const std::string_view line{text.data() + range.start, range.length};
         const auto start = line.find_first_not_of(" \t\r");
-        if (start == std::string::npos) {
-            flushSlide();
+        if (start == std::string_view::npos) {
+            tokens.push_back({0, 0, CS_LYRIC_BLANK});
             continue;
         }
         const auto end = line.find_last_not_of(" \t\r");
-        auto words = line.substr(start, end - start + 1);
-        if (words.size() > 2 && words.front() == '[' && words.back() == ']') {
-            flushSlide();
-            section = words.substr(1, words.size() - 2);
-        } else {
-            if (!slide.empty()) slide += '\n';
-            slide += words;
-        }
+        const bool heading = end - start >= 2 && line[start] == '[' && line[end] == ']';
+        tokens.push_back(heading
+            ? CSLyricToken{range.start + start + 1, end - start - 1, CS_LYRIC_SECTION}
+            : CSLyricToken{range.start + start, end - start + 1, CS_LYRIC_TEXT});
     }
-    flushSlide();
+
+    const bool succeeded = cs_build_lyrics(bytes, tokens.data(), tokens.size(), 0, false, false, &presentation,
+        [](void* context, size_t, const uint8_t* name, size_t nameLength, const uint8_t* slide, size_t slideLength) {
+            auto& output = *static_cast<Presentation*>(context);
+            output.slides.push_back({std::string(reinterpret_cast<const char*>(name), nameLength), {},
+                                     std::string(reinterpret_cast<const char*>(slide), slideLength)});
+        }, nullptr);
+    if (!succeeded) throw std::runtime_error("Could not build slides from the text file.");
     if (presentation.slides.empty()) throw std::runtime_error("The text file contains no slides.");
     return presentation;
 }

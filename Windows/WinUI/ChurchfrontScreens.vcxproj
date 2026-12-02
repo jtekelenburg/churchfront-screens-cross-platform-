@@ -60,6 +60,7 @@
     <ClInclude Include="App.xaml.h"><DependentUpon>App.xaml</DependentUpon></ClInclude>
     <ClCompile Include="App.xaml.cpp"><DependentUpon>App.xaml</DependentUpon></ClCompile>
     <ClCompile Include="..\main.cpp" />
+    <ClCompile Include="..\..\Sources\CueScreensSlideCore\SlideCore.cpp" />
     <ClInclude Include="operator.hpp" />
   </ItemGroup>
   <ItemGroup>

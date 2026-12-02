@@ -114,7 +114,7 @@ All of these are off until the operator turns them on in Setup.
 |---|---|
 | `Sources/CueScreens` | The app (SwiftUI and AppKit): Model, Engine, Render, Output, Control, Sync, Import, Assistant, UI. |
 | `Sources/CueScreens/SelfTests` | Development self-tests, compiled into debug builds only. |
-| `Sources/CueScreensCore` and `Sources/CueScreensSlideCore` | Shared lyric parsing and native slide navigation and removal rules. |
+| `Sources/CueScreensCore` and `Sources/CueScreensSlideCore` | Shared C++ lyric grouping, line parsing, slide navigation, and removal rules. Swift calls the core through a C interface. |
 | `Shared/Presentation` | Portable text and JSON presentation handling used by the Windows app. |
 | `Sources/CueScreensMCP` | The Claude connector, a stdio MCP server that forwards to the app. |
 | `Sources/NDIBridge` | NDI in and out, loaded at run time. |

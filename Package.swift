@@ -50,5 +50,6 @@ let package = Package(
     name: "CueScreens",
     platforms: [.macOS(.v14)],
     products: products,
-    targets: targets
+    targets: targets,
+    cxxLanguageStandard: .cxx17
 )

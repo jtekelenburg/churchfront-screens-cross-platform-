@@ -34,58 +34,45 @@ public enum LyricTextParser {
     }
 
     public static func parse(_ text: String, linesPerSlide: Int = 0) -> [Section] {
-        var groups: [Section] = []
-        var current: Section? = nil
-        var stanza: [String] = []
-
-        func flushStanza() {
-            guard !stanza.isEmpty else { return }
-            if current == nil {
-                current = Section(name: "Verse 1", slides: [])
-            }
-            let chunks: [[String]]
-            if linesPerSlide > 0 {
-                chunks = stride(from: 0, to: stanza.count, by: linesPerSlide).map {
-                    Array(stanza[$0..<min($0 + linesPerSlide, stanza.count)])
-                }
-            } else {
-                chunks = [stanza]
-            }
-            current?.slides.append(contentsOf: chunks.map { $0.joined(separator: "\n") })
-            stanza = []
-        }
-        func flushGroup() {
-            flushStanza()
-            if let g = current, !g.slides.isEmpty { groups.append(g) }
-            current = nil
-        }
-
         let utf8 = Array(text.utf8)
+        var normalized: [UInt8] = []
+        var tokens: [CSLyricToken] = []
         utf8.withUnsafeBufferPointer { bytes in
             var cursor = 0
             var range = CSTextLine()
             while cs_next_text_line(bytes.baseAddress, bytes.count, &cursor, &range) {
                 let raw = String(decoding: bytes[range.start..<(range.start + range.length)], as: UTF8.self)
                 let line = raw.trimmingCharacters(in: .whitespaces)
-                if let name = sectionName(line) {
-                    flushGroup()
-                    current = Section(name: name, slides: [])
-                } else if line.isEmpty {
-                    flushStanza()
-                } else {
-                    stanza.append(line)
+                let heading = sectionName(line)
+                let value = heading ?? line
+                let kind = heading != nil ? CS_LYRIC_SECTION : (line.isEmpty ? CS_LYRIC_BLANK : CS_LYRIC_TEXT)
+                let start = normalized.count
+                normalized.append(contentsOf: value.utf8)
+                tokens.append(CSLyricToken(start: start, length: normalized.count - start, kind: kind))
+            }
+        }
+
+        var sections: [Section] = []
+        let succeeded = withUnsafeMutablePointer(to: &sections) { result in
+            normalized.withUnsafeBufferPointer { bytes in
+                tokens.withUnsafeBufferPointer { input in
+                    cs_build_lyrics(bytes.baseAddress, input.baseAddress, input.count, max(0, linesPerSlide), true, true,
+                                    UnsafeMutableRawPointer(result), { context, section, name, nameCount, slide, slideCount in
+                        let output = context!.assumingMemoryBound(to: [Section].self)
+                        if section == output.pointee.count {
+                            output.pointee.append(Section(name: LyricTextParser.decode(name, nameCount), slides: []))
+                        }
+                        output.pointee[section].slides.append(LyricTextParser.decode(slide, slideCount))
+                    }, { lhs, lhsCount, rhs, rhsCount in
+                        LyricTextParser.decode(lhs, lhsCount) == LyricTextParser.decode(rhs, rhsCount)
+                    })
                 }
             }
         }
-        flushGroup()
+        return succeeded ? sections : []
+    }
 
-        // Match a repeated section against the first section with that name.
-        var merged: [Section] = []
-        for group in groups {
-            if merged.first(where: { $0.name == group.name }) != group {
-                merged.append(group)
-            }
-        }
-        return merged
+    private static func decode(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> String {
+        String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
     }
 }
