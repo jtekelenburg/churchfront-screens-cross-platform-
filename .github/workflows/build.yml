@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'cross-platform/**']
   pull_request:
 
 jobs:
@@ -28,8 +28,8 @@ jobs:
         run: swift test
       - name: Debug build (with self-tests)
         run: swift build
-      - name: Self-tests (main regression suite, on a throwaway library)
-        run: LIMIT=600 zsh Tools/dev/run_selftests.sh
+      - name: Regression and keyboard self-tests
+        run: LIMIT=600 zsh Tools/dev/run_selftests.sh BUGFIX MACKEYS
       - name: Release build
         run: swift build -c release
       - name: App bundle
