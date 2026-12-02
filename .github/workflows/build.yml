@@ -14,9 +14,10 @@ jobs:
       - run: swift test
 
   build:
-    # macOS 26: the app uses the macOS 26 SDK (SpeechAnalyzer for the guide track and lyric timing, behind
-    # @available checks), so the runner needs Xcode 26. The app still runs on macOS 14 and later.
-    runs-on: macos-26
+    # SpeechAnalyzer requires the macOS 26 SDK to compile. Xcode 26.3 on the macOS 15 runner provides it.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Swift version
