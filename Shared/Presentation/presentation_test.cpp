@@ -66,7 +66,7 @@ int main() {
     check(reopened.name == lyrics.name && reopened.slides.size() == 3 && reopened.slides[2].text == "Refrain",
           "Exported slides should reopen in order.");
     auto duplicated = exported;
-    duplicateTextExportSlide(duplicated, 1, [&] { return std::to_string(++nextID); });
+    insertTextExportSlide(duplicated, 1, lyrics.slides[1], [&] { return std::to_string(++nextID); });
     const auto& copiedGroup = duplicated.at("groups").front().at("slides");
     const auto& original = copiedGroup[1];
     const auto& copy = copiedGroup[2];

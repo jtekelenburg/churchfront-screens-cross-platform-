@@ -172,6 +172,14 @@ inline Presentation readTextPresentation(std::istream& stream, std::string title
 }
 
 template <typename MakeID>
+nlohmann::json makeTextExportSlide(const Slide& slide, MakeID makeID) {
+    return {
+        {"id", makeID()}, {"label", slide.label},
+        {"elements", nlohmann::json::array({{{"id", makeID()}, {"kind", "text"}, {"text", slide.text}}})}
+    };
+}
+
+template <typename MakeID>
 nlohmann::json writeTextPresentation(const Presentation& presentation, MakeID makeID) {
     auto groups = nlohmann::json::array();
     for (const auto& slide : presentation.slides) {
@@ -182,10 +190,7 @@ nlohmann::json writeTextPresentation(const Presentation& presentation, MakeID ma
                 {"slides", nlohmann::json::array()}
             });
         }
-        groups.back().at("slides").push_back({
-            {"id", makeID()}, {"label", slide.label},
-            {"elements", nlohmann::json::array({{{"id", makeID()}, {"kind", "text"}, {"text", slide.text}}})}
-        });
+        groups.back().at("slides").push_back(makeTextExportSlide(slide, makeID));
     }
     return {{"id", makeID()}, {"name", presentation.name}, {"kind", "song"}, {"groups", std::move(groups)}};
 }
@@ -201,13 +206,10 @@ inline std::pair<size_t, size_t> textExportSlidePosition(const nlohmann::json& d
 }
 
 template <typename MakeID>
-void duplicateTextExportSlide(nlohmann::json& document, size_t index, MakeID makeID) {
-    const auto [group, row] = textExportSlidePosition(document, index);
+void insertTextExportSlide(nlohmann::json& document, size_t after, const Slide& slide, MakeID makeID) {
+    const auto [group, row] = textExportSlidePosition(document, after);
     auto& slides = document.at("groups")[group].at("slides");
-    auto copy = slides[row];
-    copy["id"] = makeID();
-    copy.at("elements").front()["id"] = makeID();
-    slides.insert(slides.begin() + row + 1, std::move(copy));
+    slides.insert(slides.begin() + row + 1, makeTextExportSlide(slide, makeID));
 }
 
 inline void removeTextExportSlide(nlohmann::json& document, size_t index) {

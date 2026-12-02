@@ -62,6 +62,7 @@ public:
             updatePlayback();
         });
         edit.Click([this](auto&&, auto&&) { editSelected(); });
+        add.Click([this](auto&&, auto&&) { addSelected(); });
         duplicate.Click([this](auto&&, auto&&) { duplicateSelected(); });
         remove.Click([this](auto&&, auto&&) { confirmRemoval(previewIndex()); });
         moveUp.Click([this](auto&&, auto&&) { moveSelected(-1); });
@@ -104,6 +105,15 @@ public:
     }
 
     void smokeTest() {
+        addSelected();
+        if (slides.Items().Size() != 1 || previewIndex() != 0 || !show.editing || show.liveSlide != -1) {
+            throw winrt::hresult_error(E_FAIL, L"Adding the first slide should open the editor without going live.");
+        }
+        draft.Text(L"Created in WinUI");
+        editSelected();
+        if (preview.Text() != L"Created in WinUI" || show.liveSlide != -1 || !goLive.IsEnabled()) {
+            throw winrt::hresult_error(E_FAIL, L"New slide text should stay in preview until Go live.");
+        }
         loadPastedSlides(L"[Welcome]\r\nWelcome to Churchfront\r\nWe’re glad you’re here.\r\n\r\n[Announcement]\r\nService begins shortly.");
         cue(0);
         if (preview.Text() != L"Welcome to Churchfront\nWe’re glad you’re here." ||
@@ -215,6 +225,7 @@ public:
         slides.IsEnabled(!show.editing);
         goLive.IsEnabled(!show.editing && pendingSlide >= 0);
         edit.IsEnabled(show.canSave && index >= 0);
+        add.IsEnabled(!show.editing && (show.canSave || show.presentation.slides.empty()));
         duplicate.IsEnabled(!show.editing && show.canSave && index >= 0);
         remove.IsEnabled(canRemoveSlide(index));
         moveUp.IsEnabled(canMoveSlide(index, index - 1));
@@ -235,6 +246,20 @@ private:
         if (index < 0 || index >= static_cast<int>(show.presentation.slides.size()) || show.editing) return;
         pendingSlide = -1;
         cue(index);
+    }
+
+    void addSelected() {
+        try {
+            const int inserted = addBlankSlide(previewIndex());
+            if (inserted < 0) return;
+            pendingSlide = inserted;
+            SetWindowTextW(show.status, L"Blank slide added.");
+            updatePlayback();
+            editSelected();
+        } catch (const std::exception& error) {
+            SetWindowTextW(show.status, wide(error.what()).c_str());
+            refresh();
+        }
     }
 
     void duplicateSelected() {
@@ -365,9 +390,10 @@ private:
         open = button(L"Open presentation…");
         paste = button(L"Paste slides");
         save = button(L"Save presentation…");
+        add = button(L"Add slide");
         duplicate = button(L"Duplicate slide");
         remove = button(L"Remove slide…");
-        for (const auto& item : {open, paste, save, duplicate, remove}) {
+        for (const auto& item : {open, paste, save, add, duplicate, remove}) {
             item.HorizontalAlignment(xaml::HorizontalAlignment::Stretch);
             files.Children().Append(item);
         }
@@ -481,7 +507,7 @@ private:
     int pendingSlide = -1;
     controls::Button open{nullptr}, paste{nullptr}, save{nullptr}, output{nullptr}, previous{nullptr}, next{nullptr};
     controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr}, remove{nullptr};
-    controls::Button moveUp{nullptr}, moveDown{nullptr};
+    controls::Button add{nullptr}, moveUp{nullptr}, moveDown{nullptr};
     controls::ListView slides{nullptr};
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};

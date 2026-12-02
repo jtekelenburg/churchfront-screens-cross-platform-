@@ -19,6 +19,7 @@ Open a Churchfront Screens JSON presentation from a Mac library's `Presentations
 saved arrangement and enabled slides. To create slides on Windows, save a UTF-8 `.txt` file and open it
 in the preview. You can also copy text and use **Paste slides** or **Ctrl+V** in the operator window.
 Blank lines start a new slide, and bracketed labels such as `[Chorus]` name sections.
+Use **Add slide** to start a presentation in WinUI or insert a blank slide after the selected slide.
 Use **Save presentation** to save imported or pasted text as Churchfront JSON. Reopen it on Windows
 or place a copy in the Mac library's `Presentations` folder while the Mac app is closed.
 For slides created from text or reopened from a Windows text export, select a slide and choose **Edit slide**.

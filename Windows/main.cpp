@@ -221,20 +221,35 @@ std::string makeGuid() {
     return std::string(text + 1, text + 37);
 }
 
-int duplicateSlide(int index) {
+int insertSlideAfter(int index, Slide slide) {
     auto& slides = show.presentation.slides;
-    if (!show.canSave || show.editing || index < 0 || index >= static_cast<int>(slides.size())) return -1;
-
-    auto copy = slides[index];
     slides.reserve(slides.size() + 1);
     if (!show.savedTextPresentation.is_null()) {
-        duplicateTextExportSlide(show.savedTextPresentation, index, makeGuid);
+        insertTextExportSlide(show.savedTextPresentation, index, slide, makeGuid);
     }
     const int inserted = index + 1;
-    slides.insert(slides.begin() + inserted, std::move(copy));
+    slides.insert(slides.begin() + inserted, std::move(slide));
     if (show.liveSlide >= inserted) ++show.liveSlide;
     refreshSlideList();
     return inserted;
+}
+
+int duplicateSlide(int index) {
+    const auto& slides = show.presentation.slides;
+    if (!show.canSave || show.editing || !cs_valid_slide(slides.size(), index)) return -1;
+    return insertSlideAfter(index, slides[index]);
+}
+
+int addBlankSlide(int after) {
+    if (show.editing) return -1;
+    const auto& slides = show.presentation.slides;
+    if (slides.empty()) {
+        installPresentation({"Untitled", {}}, true);
+        return insertSlideAfter(-1, {"Slides", {}, {}});
+    }
+    if (!show.canSave) return -1;
+    if (!cs_valid_slide(slides.size(), after)) after = static_cast<int>(slides.size()) - 1;
+    return insertSlideAfter(after, {slides[after].section, {}, {}});
 }
 
 bool canRemoveSlide(int index) {
@@ -760,6 +775,14 @@ int main() {
         require(show.presentation.slides.size() == 2 &&
                 show.savedTextPresentation.at("groups").front().at("slides").front().at("id") != remainingID,
             "Removing and resaving a slide should retain the other slides.");
+        cue(1);
+        require(addBlankSlide(0) == 1 && show.liveSlide == 2 && show.presentation.slides[1].text.empty() &&
+                liveText() == L"Reopened edit",
+            "Adding a blank slide before the live slide should keep the same text live.");
+        saveTextPresentation(saved);
+        loadPresentation(saved);
+        require(show.presentation.slides.size() == 3 && show.presentation.slides[1].text.empty(),
+            "A blank slide added to an existing presentation should survive reopening.");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         DestroyWindow(window);
