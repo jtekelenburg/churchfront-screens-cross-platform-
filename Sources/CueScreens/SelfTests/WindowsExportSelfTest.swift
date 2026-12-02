@@ -24,10 +24,15 @@ enum WindowsExportSelfTest {
         defer { try? fm.removeItem(at: root) }
         try fm.copyItem(at: source, to: presentations.appendingPathComponent(source.lastPathComponent))
 
+        let imported = try TextImport.any(url: source)
+        guard imported.ordered().map(\.slide.plainText) == ["Café 🎵", "Encore again"] else {
+            throw Failure("The Import command did not preserve the Windows slide text.")
+        }
+
         let document = try JSONSerialization.jsonObject(with: Data(contentsOf: source)) as? [String: Any]
         let exportedID = (document?["id"] as? String).flatMap(UUID.init(uuidString:))
         let library = Store(root: root)
-        guard let exportedID, let presentation = library.presentation(exportedID) else {
+        guard let exportedID, imported.id == exportedID, let presentation = library.presentation(exportedID) else {
             throw Failure("The library could not find the exported presentation by ID.")
         }
         let slides = presentation.ordered()

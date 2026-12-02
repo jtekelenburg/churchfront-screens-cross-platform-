@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Brings songs and sermons in from ProPresenter, text, ChordPro and OpenLyrics,
+/// Brings songs and sermons in from Churchfront Screens, ProPresenter, text, ChordPro and OpenLyrics,
 /// pictures as slides (images, a folder or zip of them, a PDF), and
 /// playlists exported from CueScreens.
 enum Importer {
@@ -64,12 +64,19 @@ enum Importer {
         for (url, res, pictures) in found {
             switch res {
             case .success(var p):
+                let churchfrontFile = !pictures && url.pathExtension.lowercased() == "json"
+                if churchfrontFile && store.presentation(p.id) != nil {
+                    r.skipped.append(p.name)
+                    continue
+                }
                 if names.contains(p.name.lowercased()) {
                     guard pictures else { r.skipped.append(p.name); continue }
                     p.name = LibraryBundle.unique(p.name, taken: names)
                 }
-                p.id = UUID()
-                p.themeID = nil   // imports follow their type's theme
+                if !churchfrontFile {
+                    p.id = UUID()
+                    p.themeID = nil   // converted imports follow their type's theme
+                }
                 store.update(p)
                 names.insert(p.name.lowercased())
                 r.added.append(p.name)
@@ -117,7 +124,7 @@ struct ImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import").font(Brand.font(18, .bold))
-            Text("ProPresenter 7 and 6 files and libraries, Keynote, plain text or SongSelect lyrics, ChordPro and OpenLyrics, or search PraiseCharts. Pictures become slides: drop a batch of images, a folder or zip of them (a Canva download), or a PDF, and they come in as one presentation in name order. Playlists exported from Churchfront Screens come in with their songs and media. Songs already in your library are skipped.")
+            Text("Churchfront presentation JSON, ProPresenter 7 and 6 files and libraries, Keynote, plain text or SongSelect lyrics, ChordPro and OpenLyrics, or search PraiseCharts. Pictures become slides: drop a batch of images, a folder or zip of them (a Canva download), or a PDF, and they come in as one presentation in name order. Playlists exported from Churchfront Screens come in with their songs and media. Songs already in your library are skipped.")
                 .font(Brand.font(12)).foregroundStyle(Brand.dim)
             HStack {
                 Button("Choose files") { pick(folders: false) }

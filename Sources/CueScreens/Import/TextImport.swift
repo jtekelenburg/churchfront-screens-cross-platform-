@@ -1,6 +1,6 @@
 import Foundation
 
-/// Plain text lyrics, ChordPro and OpenLyrics, each to a Presentation.
+/// Plain text lyrics, ChordPro, OpenLyrics, and Churchfront presentation files.
 enum TextImport {
     /// Picks the importer by extension, then by a look at the contents.
     static func any(url: URL) throws -> Presentation {
@@ -11,6 +11,7 @@ enum TextImport {
             throw ImportError.unsupported("A ProPresenter 5 or older file (\(url.lastPathComponent))")
         }
         if ext == "key" { return try KeynoteImport.presentation(from: url) }
+        if ext == "json" { return try churchfrontPresentation(url) }
         let text = try readText(url)
         let title = url.deletingPathExtension().lastPathComponent
         switch ext {
@@ -27,6 +28,26 @@ enum TextImport {
             if looksLikeChordPro(text) { return chordPro(text, fallbackTitle: title) }
             throw ImportError.unsupported(url.lastPathComponent)
         }
+    }
+
+    /// A single Churchfront presentation, including files saved by the Windows editor.
+    private static func churchfrontPresentation(_ url: URL) throws -> Presentation {
+        guard let data = try? Data(contentsOf: url) else { throw ImportError.unreadable(url.lastPathComponent) }
+        struct Identity: Decodable {
+            let id: UUID
+            let name: String
+            let groups: [SlideGroup]
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let identity = try? decoder.decode(Identity.self, from: data),
+              !identity.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !identity.groups.isEmpty,
+              let presentation = try? decoder.decode(Presentation.self, from: data) else {
+            throw ImportError.unsupported(url.lastPathComponent)
+        }
+        return presentation
     }
 
     /// A song made from a chord chart keeps the chart's chords for the stage.
