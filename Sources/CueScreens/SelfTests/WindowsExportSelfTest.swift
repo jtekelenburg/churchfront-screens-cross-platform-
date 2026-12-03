@@ -53,6 +53,24 @@ enum WindowsExportSelfTest {
               reopened.ordered().map(\.slide.plainText) == slides.map(\.slide.plainText) else {
             throw Failure("Re-exporting from the Mac did not preserve presentation identity and slide content.")
         }
+        let windowsCopyURL = root.appendingPathComponent("windows-editable.json")
+        var arranged = presentation
+        let verse = arranged.groups[0].id
+        let chorus = arranged.groups[1].id
+        let arrangement = Arrangement(name: "Repeat", groupIDs: [chorus, verse, chorus])
+        arranged.arrangements = [arrangement]
+        arranged.arrangementID = arrangement.id
+        arranged.groups[0].slides.append(Slide.text("Disabled"))
+        arranged.groups[0].slides[arranged.groups[0].slides.count - 1].enabled = false
+        try PresentationFile.writeWindowsCopy(arranged, to: windowsCopyURL)
+        let editable = try TextImport.any(url: windowsCopyURL)
+        let editableSlides = editable.ordered()
+        guard editable.id != exportedID,
+              Set(editableSlides.map(\.slide.id)).count == 3,
+              editableSlides.map(\.group.name) == ["Chorus", "Verse", "Chorus"],
+              editableSlides.map(\.slide.plainText) == ["Encore again", "Café 🎵", "Encore again"] else {
+            throw Failure("The editable Windows copy did not preserve enabled slides in arrangement order.")
+        }
     }
 
     private struct Failure: LocalizedError {

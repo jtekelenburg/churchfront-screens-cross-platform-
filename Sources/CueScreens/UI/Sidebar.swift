@@ -467,10 +467,27 @@ struct Sidebar: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = PresentationFile.windowsSafeName(store.fileName(for: presentation))
-        panel.message = "Open this JSON file in Churchfront Screens on Windows for text playback."
+        panel.title = "Export Presentation JSON"
+        let format = NSPopUpButton(frame: .zero, pullsDown: false)
+        format.autoenablesItems = false
+        format.addItems(withTitles: ["Original presentation", "Editable Windows text copy"])
+        format.item(at: 0)?.toolTip = "Keep the presentation ID and settings for Churchfront Screens."
+        format.item(at: 1)?.toolTip = "Save enabled slides in playback order with new IDs and editable text."
+        format.item(at: 1)?.isEnabled = presentation.ordered().contains { $0.slide.enabled }
+        let label = NSTextField(labelWithString: "Format")
+        let choices = NSStackView(views: [label, format])
+        choices.orientation = .horizontal
+        choices.alignment = .firstBaseline
+        choices.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+        choices.setFrameSize(choices.fittingSize)
+        panel.accessoryView = choices
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try PresentationFile.write(presentation, to: url)
+            if format.indexOfSelectedItem == 1 {
+                try PresentationFile.writeWindowsCopy(presentation, to: url)
+            } else {
+                try PresentationFile.write(presentation, to: url)
+            }
             report = "Saved \(url.lastPathComponent)."
         } catch {
             report = "Could not export the presentation. \(error.localizedDescription)"

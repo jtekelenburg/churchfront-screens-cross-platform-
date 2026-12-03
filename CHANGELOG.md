@@ -8,7 +8,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ### Added
 - Windows x64 desktop preview for playing text slides from a Churchfront Screens presentation a UTF-8 text file, or pasted text.
 - Save text slides from the Windows preview as Churchfront presentation JSON. Import them directly on macOS.
-- Export a single Mac presentation as JSON for text playback on Windows.
+- Export a single Mac presentation as original JSON or an editable Windows text copy.
 - Edit text slides in the Windows operator window and apply changes when ready.
 - Use a native WinUI 3 operator window for the Windows preview.
 - Reopen and edit Windows text exports while preserving their IDs.
