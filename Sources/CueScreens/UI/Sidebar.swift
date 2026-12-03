@@ -468,22 +468,13 @@ struct Sidebar: View {
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = PresentationFile.windowsSafeName(store.fileName(for: presentation))
         panel.title = "Export Presentation JSON"
-        let format = NSPopUpButton(frame: .zero, pullsDown: false)
-        format.autoenablesItems = false
-        format.addItems(withTitles: ["Original presentation", "Editable Windows text copy"])
-        format.item(at: 0)?.toolTip = "Keep the presentation ID and settings for Churchfront Screens."
-        format.item(at: 1)?.toolTip = "Save enabled slides in playback order with new IDs and editable text."
-        format.item(at: 1)?.isEnabled = presentation.ordered().contains { $0.slide.enabled }
-        let label = NSTextField(labelWithString: "Format")
-        let choices = NSStackView(views: [label, format])
-        choices.orientation = .horizontal
-        choices.alignment = .firstBaseline
-        choices.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
-        choices.setFrameSize(choices.fittingSize)
-        panel.accessoryView = choices
+        let options = PresentationExportOptions(presentation: presentation)
+        let accessory = NSHostingView(rootView: PresentationExportOptionsView(options: options))
+        accessory.setFrameSize(accessory.fittingSize)
+        panel.accessoryView = accessory
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            if format.indexOfSelectedItem == 1 {
+            if options.format == .windowsText {
                 try PresentationFile.writeWindowsCopy(presentation, to: url)
             } else {
                 try PresentationFile.write(presentation, to: url)
