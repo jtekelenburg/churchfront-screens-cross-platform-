@@ -10,7 +10,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 - Save text slides from the Windows preview as Churchfront presentation JSON. Import them directly on macOS.
 - Export a single Mac presentation as original JSON or an editable Windows text copy. The export panel shows how many slides the Windows copy includes.
 - Edit text slides in the Windows operator window and apply changes when ready.
-- Use a native WinUI 3 operator window for the Windows preview.
+- Use a native WinUI 3 workspace with slide editing, preview, and output controls.
 - Reopen and edit Windows text exports while preserving their IDs.
 - Preview a slide in the Windows operator before sending it to the output with Go live.
 - Add, duplicate, remove, and reorder editable slides on Windows while keeping the current slide live.
