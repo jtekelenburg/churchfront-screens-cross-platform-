@@ -13,12 +13,27 @@
 #include <utility>
 #include <vector>
 
+struct ElementBox {
+    double x = 120, y = 90, w = 1680, h = 900;
+};
+
+enum class ElementKind { Text, Image, Shape, Media, Unknown };
+
+struct SlideElement {
+    ElementKind kind = ElementKind::Text;
+    std::string id, text, imagePath, shape = "rectangle";
+    ElementBox box;
+    double opacity = 1, rotation = 0;
+    nlohmann::json source;
+};
+
 struct Slide {
     std::string section;
     std::string label;
     std::string text;
     // Preserve non-text elements and future fields.
     nlohmann::json source = nullptr;
+    std::vector<SlideElement> elements;
 };
 
 struct Presentation {
@@ -37,6 +52,31 @@ inline const nlohmann::json& field(const nlohmann::json& object, const char* key
 inline std::string textField(const nlohmann::json& object, const char* key) {
     const auto& value = field(object, key);
     return value.is_string() ? value.get<std::string>() : std::string{};
+}
+
+inline double numberField(const nlohmann::json& object, const char* key, double fallback) {
+    const auto& value = field(object, key);
+    return value.is_number() ? value.get<double>() : fallback;
+}
+
+inline SlideElement readElement(const nlohmann::json& value) {
+    SlideElement e;
+    e.source = value;
+    const auto kind = textField(value, "kind");
+    e.kind = kind.empty() || kind == "text" ? ElementKind::Text :
+        kind == "image" ? ElementKind::Image : kind == "shape" ? ElementKind::Shape :
+        kind == "media" ? ElementKind::Media : ElementKind::Unknown;
+    e.id = textField(value, "id");
+    e.text = textField(value, "text");
+    e.imagePath = textField(value, "imagePath");
+    const auto shape = textField(value, "shape");
+    if (!shape.empty()) e.shape = shape;
+    const auto& box = field(value, "box");
+    e.box = {numberField(box,"x",120), numberField(box,"y",90),
+             numberField(box,"w",1680), numberField(box,"h",900)};
+    e.opacity = std::clamp(numberField(value,"opacity",1),0.0,1.0);
+    e.rotation = numberField(value,"rotation",0);
+    return e;
 }
 
 inline std::string identifier(std::string value) {
@@ -97,6 +137,7 @@ inline Presentation readPresentation(const nlohmann::json& document) {
             if (elements.is_array()) {
                 for (const auto& element : elements) {
                     if (!element.is_object()) continue;
+                    output.elements.push_back(readElement(element));
                     const auto kind = textField(element, "kind");
                     if (kind == "image" || kind == "shape" || kind == "media") continue;
                     if (!firstText) output.text += '\n';
