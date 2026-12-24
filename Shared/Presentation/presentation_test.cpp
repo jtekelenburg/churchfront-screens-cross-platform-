@@ -44,6 +44,18 @@ int main() {
           richSong.slides[0].source["elements"][0]["geometry"]["x"] == 100,
           "Unknown document fields and element geometry must survive import.");
 
+    const auto element = readElement(nlohmann::json::parse(R"({"kind":"image","imagePath":"Media/photo.png","box":{"x":25,"y":50,"w":640,"h":480},"opacity":0.5,"rotation":15})"));
+    check(element.kind == ElementKind::Image && element.imagePath == "Media/photo.png" &&
+          element.box.x == 25 && element.box.h == 480 && element.opacity == 0.5 &&
+          element.rotation == 15, "Typed image geometry and transforms should survive import.");
+    check(song.slides[0].elements.size() == 2 &&
+          song.slides[0].elements[0].kind == ElementKind::Shape &&
+          song.slides[0].elements[1].kind == ElementKind::Text,
+          "Typed elements should preserve stacking order.");
+    const auto future = readElement(nlohmann::json{{"kind","future"},{"opacity",2},{"box",nullptr}});
+    check(future.kind == ElementKind::Unknown && future.opacity == 1 && future.box.w == 1680,
+          "Unknown kinds and missing geometry should be safe.");
+
     std::istringstream written(R"({"name":"Song","arrangementID":"absent","groups":[{"slides":[{},{"label":"Last"}]}]})");
     const auto fallback = readPresentation(written);
     check(fallback.slides.size() == 2 && fallback.slides.front().text.empty() && fallback.slides.back().label == "Last",
