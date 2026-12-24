@@ -32,6 +32,18 @@ int main() {
     check(song.slides[0].label == "Refrain" && song.slides[0].text == "Sing", "The arrangement should start with the chorus.");
     check(song.slides[1].text == "First\nline" && song.slides[2].section == "Chorus", "Text elements and section order should survive import.");
 
+    check(song.source.at("arrangements").size() == 1 &&
+          song.slides[0].source.at("elements")[0].at("kind") == "shape" &&
+          song.slides[0].source == song.slides[2].source,
+          "Rich elements and repeated slide payloads should survive import.");
+    auto rich = song.source;
+    rich["futureField"] = {{"version", 42}};
+    rich["groups"][1]["slides"][0]["elements"][0]["geometry"] = {{"x", 100}};
+    const auto richSong = readPresentation(rich);
+    check(richSong.source == rich &&
+          richSong.slides[0].source["elements"][0]["geometry"]["x"] == 100,
+          "Unknown document fields and element geometry must survive import.");
+
     std::istringstream written(R"({"name":"Song","arrangementID":"absent","groups":[{"slides":[{},{"label":"Last"}]}]})");
     const auto fallback = readPresentation(written);
     check(fallback.slides.size() == 2 && fallback.slides.front().text.empty() && fallback.slides.back().label == "Last",
