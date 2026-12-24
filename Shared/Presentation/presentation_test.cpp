@@ -1,4 +1,5 @@
 #include "presentation.hpp"
+#include "edge_blend.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -11,6 +12,30 @@ void check(bool condition, const char* description) {
 }
 
 int main() {
+    const auto projectors = edge_blend::horizontal(3,1920,1080,192);
+    check(projectors.size()==3 && projectors.back().x+projectors.back().width==5376,
+          "Three projector canvas should account for both overlaps.");
+    for (auto curve : {edge_blend::Curve::Linear,edge_blend::Curve::Cosine}) {
+        for (int seam=0;seam<2;++seam) {
+            for (int pixel=0;pixel<192;++pixel) {
+                double x=projectors[seam+1].x+pixel+0.5;
+                double sum=edge_blend::weight(x-projectors[seam].x,projectors[seam],curve)
+                          +edge_blend::weight(x-projectors[seam+1].x,projectors[seam+1],curve);
+                check(std::abs(sum-1.0)<1e-12,"Overlap weights must sum to unity.");
+            }
+        }
+    }
+    check(edge_blend::weight(500,projectors[1])==1 &&
+          edge_blend::weight(-1,projectors[1])==0 &&
+          edge_blend::weight(1920,projectors[1])==0,
+          "Non-overlap and out-of-bounds weights must be correct.");
+    check(std::abs(edge_blend::encode(0.25,2)-0.5)<1e-12,
+          "Gamma encoding must operate on linear intensity.");
+    bool rejected=false;
+    try { edge_blend::horizontal(3,1920,1080,1000); }
+    catch (const std::invalid_argument&) { rejected=true; }
+    check(rejected,"Triple-overlap layouts must be rejected.");
+
     const auto removal = cs_plan_slide_removal(3, 0, 2, false, false);
     check(removal.allowed && removal.live_index == 1 &&
           !cs_plan_slide_removal(3, 2, 2, false, false).allowed &&
