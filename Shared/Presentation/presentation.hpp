@@ -17,11 +17,15 @@ struct Slide {
     std::string section;
     std::string label;
     std::string text;
+    // Preserve non-text elements and future fields.
+    nlohmann::json source = nullptr;
 };
 
 struct Presentation {
     std::string name;
     std::vector<Slide> slides;
+    // Original document, independent of flattened playback order.
+    nlohmann::json source = nullptr;
 };
 
 inline const nlohmann::json& field(const nlohmann::json& object, const char* key) {
@@ -79,7 +83,7 @@ inline Presentation readPresentation(const nlohmann::json& document) {
         for (size_t index = 0; index < groups.size(); ++index) groupOrder.push_back(index);
     }
 
-    Presentation presentation{textField(document, "name"), {}};
+    Presentation presentation{textField(document, "name"), {}, document};
     for (const auto index : groupOrder) {
         const auto& group = groups[index];
         const auto& slides = field(group, "slides");
@@ -87,7 +91,7 @@ inline Presentation readPresentation(const nlohmann::json& document) {
         const auto section = textField(group, "name");
         for (const auto& slide : slides) {
             if (!slide.is_object() || field(slide, "enabled") == false) continue;
-            Slide output{section, textField(slide, "label"), {}};
+            Slide output{section, textField(slide, "label"), {}, slide};
             const auto& elements = field(slide, "elements");
             bool firstText = true;
             if (elements.is_array()) {
