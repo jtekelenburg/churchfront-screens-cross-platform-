@@ -445,9 +445,13 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     // Until media, alpha and transforms are supported, retain the legacy path
     // for slides that require them instead of silently dropping their text.
     for (const auto& e : slide.elements) {
-        if (e.kind != ElementKind::Text || !e.style || e.opacity != 1 ||
-            e.rotation != 0 || e.fill || e.stroke || e.style->color.a != 1 ||
-            e.box.w <= 0 || e.box.h <= 0) return false;
+        if (e.opacity != 1 || e.rotation != 0 || e.box.w <= 0 || e.box.h <= 0) return false;
+        if (e.kind == ElementKind::Text) {
+            if (!e.style || e.fill || e.stroke || e.style->color.a != 1) return false;
+        } else if (e.kind == ElementKind::Shape) {
+            if ((e.fill && e.fill->a != 1) || (e.stroke && e.stroke->a != 1)) return false;
+            if (e.shape != "rectangle" && e.shape != "ellipse" && e.shape != "triangle" && e.shape != "line") return false;
+        } else return false;
     }
     const double scale = std::min(bounds.right / 1920.0, bounds.bottom / 1080.0);
     if (scale <= 0) return false;
@@ -456,9 +460,35 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     auto pixel = [](double v) { return static_cast<LONG>(std::clamp(v,-1000000.0,1000000.0)); };
     SetBkMode(dc, TRANSPARENT);
     for (const auto& e : slide.elements) {
-        const auto& style = *e.style;
         RECT area{pixel(ox + e.box.x * scale), pixel(oy + e.box.y * scale),
                   pixel(ox + (e.box.x + e.box.w) * scale), pixel(oy + (e.box.y + e.box.h) * scale)};
+        if (e.kind == ElementKind::Shape) {
+            auto rgb = [](const ElementColor& c) {
+                return RGB(static_cast<int>(c.r*255),static_cast<int>(c.g*255),static_cast<int>(c.b*255));
+            };
+            HBRUSH brush = e.fill ? CreateSolidBrush(rgb(*e.fill)) : nullptr;
+            HPEN pen = e.stroke && e.strokeWidth > 0 ?
+                CreatePen(PS_SOLID,static_cast<int>(std::clamp(e.strokeWidth*scale,1.0,4096.0)),rgb(*e.stroke)) : nullptr;
+            auto oldBrush = SelectObject(dc,brush ? static_cast<HGDIOBJ>(brush) : GetStockObject(NULL_BRUSH));
+            auto oldPen = SelectObject(dc,pen ? static_cast<HGDIOBJ>(pen) : GetStockObject(NULL_PEN));
+            if (e.shape == "ellipse") Ellipse(dc,area.left,area.top,area.right,area.bottom);
+            else if (e.shape == "triangle") {
+                POINT points[] = {{(area.left+area.right)/2,area.top},{area.right,area.bottom},{area.left,area.bottom}};
+                Polygon(dc,points,3);
+            } else if (e.shape == "line") {
+                MoveToEx(dc,area.left,area.top,nullptr);
+                LineTo(dc,area.right,area.bottom);
+            } else if (e.cornerRadius > 0) {
+                const auto diameter = pixel(e.cornerRadius*scale*2);
+                RoundRect(dc,area.left,area.top,area.right,area.bottom,diameter,diameter);
+            } else Rectangle(dc,area.left,area.top,area.right,area.bottom);
+            SelectObject(dc,oldPen);
+            SelectObject(dc,oldBrush);
+            if (pen) DeleteObject(pen);
+            if (brush) DeleteObject(brush);
+            continue;
+        }
+        const auto& style = *e.style;
         auto words = wide(e.text);
         if (style.uppercase && !words.empty()) CharUpperBuffW(words.data(), static_cast<DWORD>(words.size()));
         const auto fontName = wide(style.font);
