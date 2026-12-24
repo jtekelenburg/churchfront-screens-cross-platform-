@@ -18,6 +18,10 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ### Changed
 - Lyric parsing now lives in a shared Swift package with tests on macOS and Linux.
 
+### Fixed
+- Claude no longer opens the app by starting up or beginning a new chat. The connector (0.2.2) lists its tools from
+  the open app, the copy saved last time, or a copy packaged with it; only using a tool opens the app.
+
 ## 0.2.0 - 2026-12-01
 
 ### Added

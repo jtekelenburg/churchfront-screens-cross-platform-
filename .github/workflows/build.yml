@@ -32,6 +32,8 @@ jobs:
         run: swift build
       - name: Regression and keyboard self-tests
         run: LIMIT=600 zsh Tools/dev/run_selftests.sh BUGFIX MACKEYS
+      - name: Claude connector lists tools without opening the app
+        run: python3 Tools/dev/connector_test.py "$(swift build --show-bin-path)/cuescreens-mcp"
       - name: Release build
         run: swift build -c release
       - name: App bundle
