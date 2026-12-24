@@ -20,6 +20,8 @@
 #endif
 
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -477,6 +479,53 @@ HBITMAP decodeSlideImage(const std::filesystem::path& path) {
     return bitmap;
 }
 
+// UI-thread cache: bounded decoded memory, invalidated by file metadata.
+struct CachedSlideBitmap {
+    HBITMAP bitmap = nullptr;
+    std::filesystem::file_time_type modified;
+    uintmax_t bytes = 0;
+    size_t decodedBytes = 0;
+    unsigned long long used = 0;
+    ~CachedSlideBitmap() { if (bitmap) DeleteObject(bitmap); }
+};
+
+HBITMAP cachedSlideImage(const std::filesystem::path& path) {
+    static std::map<std::filesystem::path,std::unique_ptr<CachedSlideBitmap>> cache;
+    static unsigned long long clock = 0;
+    constexpr size_t budget = 128ULL*1024*1024;
+    const auto modified = std::filesystem::last_write_time(path);
+    const auto bytes = std::filesystem::file_size(path);
+    auto found = cache.find(path);
+    if (found != cache.end()) {
+        if (found->second->modified == modified && found->second->bytes == bytes) {
+            found->second->used = ++clock;
+            return found->second->bitmap;
+        }
+        cache.erase(found);
+    }
+    auto entry = std::make_unique<CachedSlideBitmap>();
+    entry->bitmap = decodeSlideImage(path);
+    if (!entry->bitmap) return nullptr;
+    BITMAP info{};
+    if (!GetObjectW(entry->bitmap,sizeof(info),&info) || info.bmWidth <= 0 || info.bmHeight <= 0) return nullptr;
+    entry->decodedBytes = static_cast<size_t>(info.bmWidth)*info.bmHeight*4;
+    entry->modified = modified;
+    entry->bytes = bytes;
+    entry->used = ++clock;
+    size_t total = entry->decodedBytes;
+    for (const auto& item : cache) total += item.second->decodedBytes;
+    while (!cache.empty() && (total > budget || cache.size() >= 64)) {
+        auto oldest = std::min_element(cache.begin(),cache.end(),[](const auto& a,const auto& b) {
+            return a.second->used < b.second->used;
+        });
+        total -= oldest->second->decodedBytes;
+        cache.erase(oldest);
+    }
+    auto bitmap = entry->bitmap;
+    cache.emplace(path,std::move(entry));
+    return bitmap;
+}
+
 bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     if (show.blackedOut || show.canSave || show.liveSlide < 0 ||
         static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
@@ -515,7 +564,7 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
                 auto inside = file.lexically_relative(root);
                 if (inside.empty() || inside.has_root_path() || *inside.begin() == L"..") continue;
                 if (!std::filesystem::is_regular_file(file) || std::filesystem::file_size(file) > 64*1024*1024) continue;
-                auto bitmap = decodeSlideImage(file);
+                auto bitmap = cachedSlideImage(file);
                 if (!bitmap) continue;
                 BITMAP info{};
                 if (GetObjectW(bitmap,sizeof(info),&info) && info.bmWidth > 0 && info.bmHeight > 0 &&
@@ -533,7 +582,6 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
                         DeleteDC(memory);
                     }
                 }
-                DeleteObject(bitmap);
             } catch (const std::exception&) { /* Missing or inaccessible local asset. */ }
             continue;
         }
