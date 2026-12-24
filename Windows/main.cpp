@@ -2,6 +2,10 @@
 #include <commdlg.h>
 #include <objbase.h>
 #include <wincodec.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#pragma comment(lib, "d2d1.lib")
+#pragma comment(lib, "dwrite.lib")
 #include <wrl/client.h>
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "msimg32.lib")
@@ -526,6 +530,69 @@ HBITMAP cachedSlideImage(const std::filesystem::path& path) {
     return bitmap;
 }
 
+// First Direct2D/DirectWrite backend: styled text-only slides.
+// Unsupported content or device failures fall back to the existing renderer.
+bool paintDirectText(HDC dc, const RECT& bounds) {
+    using Microsoft::WRL::ComPtr;
+    if (show.blackedOut || show.canSave || show.liveSlide < 0 ||
+        static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
+    const auto& elements=show.presentation.slides[show.liveSlide].elements;
+    if (elements.empty()) return false;
+    for (const auto& e:elements)
+        if (e.kind!=ElementKind::Text || !e.style || e.fill || e.stroke ||
+            e.box.w<=0 || e.box.h<=0 || e.style->tracking!=0) return false;
+    const float scale=static_cast<float>(std::min(bounds.right/1920.0,bounds.bottom/1080.0));
+    if (scale<=0) return false;
+    ComPtr<ID2D1Factory> factory;
+    ComPtr<IDWriteFactory> writer;
+    ComPtr<ID2D1DCRenderTarget> target;
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf())) ||
+        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(writer.GetAddressOf())))) return false;
+    auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+    if (FAILED(factory->CreateDCRenderTarget(&props,target.GetAddressOf())) ||
+        FAILED(target->BindDC(dc,&bounds))) return false;
+    const float ox=(bounds.right-1920*scale)/2, oy=(bounds.bottom-1080*scale)/2;
+    target->BeginDraw();
+    target->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+    bool ok=true;
+    for (const auto& e:elements) {
+        const auto& st=*e.style;
+        auto words=wide(e.text), font=wide(st.font);
+        if (st.uppercase && !words.empty()) CharUpperBuffW(words.data(),static_cast<DWORD>(words.size()));
+        const float w=static_cast<float>(e.box.w)*scale,h=static_cast<float>(e.box.h)*scale;
+        const float x=ox+static_cast<float>(e.box.x)*scale,y=oy+static_cast<float>(e.box.y)*scale;
+        ComPtr<IDWriteTextLayout> layout;
+        for (float size=static_cast<float>(std::clamp(st.size*scale,1.0,4096.0));;) {
+            ComPtr<IDWriteTextFormat> format;
+            if (FAILED(writer->CreateTextFormat(font.c_str(),nullptr,static_cast<DWRITE_FONT_WEIGHT>(st.weight),
+                st.italic?DWRITE_FONT_STYLE_ITALIC:DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,
+                size,L"en-us",format.GetAddressOf()))) {ok=false;break;}
+            format->SetTextAlignment(st.hAlign=="leading"?DWRITE_TEXT_ALIGNMENT_LEADING:
+                st.hAlign=="trailing"?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_CENTER);
+            format->SetParagraphAlignment(st.vAlign=="top"?DWRITE_PARAGRAPH_ALIGNMENT_NEAR:
+                st.vAlign=="bottom"?DWRITE_PARAGRAPH_ALIGNMENT_FAR:DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            layout.Reset();
+            if (FAILED(writer->CreateTextLayout(words.c_str(),static_cast<UINT32>(words.size()),
+                format.Get(),w,h,layout.GetAddressOf()))) {ok=false;break;}
+            DWRITE_TEXT_METRICS metrics{};
+            if (FAILED(layout->GetMetrics(&metrics))) {ok=false;break;}
+            if (!st.shrinkToFit || size<=1 || (metrics.height<=h && metrics.width<=w)) break;
+            size=std::max(1.0f,size-4);
+        }
+        if (!ok) break;
+        ComPtr<ID2D1SolidColorBrush> brush;
+        if (FAILED(target->CreateSolidColorBrush(D2D1::ColorF(static_cast<float>(st.color.r),
+            static_cast<float>(st.color.g),static_cast<float>(st.color.b),
+            static_cast<float>(st.color.a*e.opacity)),brush.GetAddressOf()))) {ok=false;break;}
+        target->SetTransform(D2D1::Matrix3x2F::Rotation(static_cast<float>(e.rotation),D2D1::Point2F(x+w/2,y+h/2)));
+        target->DrawTextLayout(D2D1::Point2F(x,y),layout.Get(),brush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+    const HRESULT result=target->EndDraw();
+    return ok && SUCCEEDED(result);
+}
+
 bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     if (show.blackedOut || show.canSave || show.liveSlide < 0 ||
         static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
@@ -652,6 +719,8 @@ void paintOutput(HWND window) {
     HDC dc = BeginPaint(window, &paint);
     RECT bounds{};
     GetClientRect(window, &bounds);
+    FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    if (paintDirectText(dc, bounds)) { EndPaint(window, &paint); return; }
     FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     if (paintPositionedSlide(dc, bounds)) { EndPaint(window, &paint); return; }
     const auto words = liveText();
