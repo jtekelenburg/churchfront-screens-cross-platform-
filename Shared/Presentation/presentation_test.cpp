@@ -56,6 +56,19 @@ int main() {
     check(future.kind == ElementKind::Unknown && future.opacity == 1 && future.box.w == 1680,
           "Unknown kinds and missing geometry should be safe.");
 
+    const auto styledElement = readElement(nlohmann::json::parse(R"({"style":{"font":"Arial","size":64,"weight":500,"italic":true,"hAlign":"leading","color":{"r":0.2,"g":0.4,"b":0.6,"a":0.8}},"fill":{"r":0,"g":0,"b":0},"strokeWidth":3,"cornerRadius":12})"));
+    check(styledElement.style && styledElement.style->font == "Arial" &&
+          styledElement.style->size == 64 && styledElement.style->weight == 500 &&
+          styledElement.style->italic && styledElement.style->hAlign == "leading" &&
+          styledElement.style->color.a == 0.8 && styledElement.fill &&
+          styledElement.fill->a == 1 && styledElement.strokeWidth == 3 &&
+          styledElement.cornerRadius == 12,
+          "Text style and shape appearance should survive import.");
+    check(!element.style && !element.fill, "Missing style and fill should remain inherited or absent.");
+    const auto invalidStyle = readTextStyle(nlohmann::json{{"weight",9999},{"size",-1},{"hAlign","bad"}});
+    check(invalidStyle.weight == 900 && invalidStyle.size == 1 && invalidStyle.hAlign == "center",
+          "Invalid style values should be bounded or defaulted.");
+
     std::istringstream written(R"({"name":"Song","arrangementID":"absent","groups":[{"slides":[{},{"label":"Last"}]}]})");
     const auto fallback = readPresentation(written);
     check(fallback.slides.size() == 2 && fallback.slides.front().text.empty() && fallback.slides.back().label == "Last",
