@@ -1,6 +1,10 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <objbase.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "msimg32.lib")
 #ifdef CUESCREENS_WINUI
 #include <microsoft.ui.xaml.window.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
@@ -440,6 +444,39 @@ void toggleOutput() {
 
 // Initial positioned rendering pass. Keep the legacy text path for editable
 // lyric exports, whose flattened text can change independently of imported objects.
+HBITMAP decodeSlideImage(const std::filesystem::path& path) {
+    using Microsoft::WRL::ComPtr;
+    const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return nullptr;
+    struct Apartment { HRESULT hr; ~Apartment() { if (SUCCEEDED(hr)) CoUninitialize(); } } apartment{initialized};
+    ComPtr<IWICImagingFactory> factory;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.GetAddressOf())))) return nullptr;
+    ComPtr<IWICBitmapDecoder> decoder;
+    if (FAILED(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,decoder.GetAddressOf()))) return nullptr;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (FAILED(decoder->GetFrame(0,frame.GetAddressOf()))) return nullptr;
+    UINT w=0,h=0;
+    if (FAILED(frame->GetSize(&w,&h)) || !w || !h || w>8192 || h>8192 ||
+        static_cast<unsigned long long>(w)*h>16777216ULL) return nullptr;
+    ComPtr<IWICFormatConverter> converter;
+    if (FAILED(factory->CreateFormatConverter(converter.GetAddressOf())) ||
+        FAILED(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))) return nullptr;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=static_cast<LONG>(w);
+    info.bmiHeader.biHeight=-static_cast<LONG>(h);
+    info.bmiHeader.biPlanes=1;
+    info.bmiHeader.biBitCount=32;
+    info.bmiHeader.biCompression=BI_RGB;
+    void* pixels=nullptr;
+    HBITMAP bitmap=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+    if (!bitmap || !pixels) { if(bitmap) DeleteObject(bitmap); return nullptr; }
+    if (FAILED(converter->CopyPixels(nullptr,w*4,w*h*4,static_cast<BYTE*>(pixels)))) {
+        DeleteObject(bitmap); return nullptr;
+    }
+    return bitmap;
+}
+
 bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     if (show.blackedOut || show.canSave || show.liveSlide < 0 ||
         static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
@@ -468,17 +505,17 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
         RECT area{pixel(ox + e.box.x * scale), pixel(oy + e.box.y * scale),
                   pixel(ox + (e.box.x + e.box.w) * scale), pixel(oy + (e.box.y + e.box.h) * scale)};
         if (e.kind == ElementKind::Image) {
-            // Only local relative BMP assets in the presentation directory.
+            // Only local relative image assets in the presentation directory.
             // Missing or unsupported images leave their box empty.
             try {
                 const auto relative = std::filesystem::u8path(e.imagePath);
-                if (relative.has_root_path() || identifier(relative.extension().u8string()) != ".bmp") continue;
+                if (relative.has_root_path()) continue;
                 const auto root = std::filesystem::canonical(show.assetDirectory);
                 const auto file = std::filesystem::canonical(root / relative);
                 auto inside = file.lexically_relative(root);
                 if (inside.empty() || inside.has_root_path() || *inside.begin() == L"..") continue;
                 if (!std::filesystem::is_regular_file(file) || std::filesystem::file_size(file) > 64*1024*1024) continue;
-                auto bitmap = static_cast<HBITMAP>(LoadImageW(nullptr,file.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE | LR_CREATEDIBSECTION));
+                auto bitmap = decodeSlideImage(file);
                 if (!bitmap) continue;
                 BITMAP info{};
                 if (GetObjectW(bitmap,sizeof(info),&info) && info.bmWidth > 0 && info.bmHeight > 0 &&
@@ -490,8 +527,8 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
                         const int w = std::max(1,int(info.bmWidth*fit)), h = std::max(1,int(info.bmHeight*fit));
                         SetStretchBltMode(dc,HALFTONE);
                         SetBrushOrgEx(dc,0,0,nullptr);
-                        StretchBlt(dc,area.left+(area.right-area.left-w)/2,area.top+(area.bottom-area.top-h)/2,
-                            w,h,memory,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
+                        AlphaBlend(dc,area.left+(area.right-area.left-w)/2,area.top+(area.bottom-area.top-h)/2,
+                            w,h,memory,0,0,info.bmWidth,info.bmHeight,BLENDFUNCTION{AC_SRC_OVER,0,255,AC_SRC_ALPHA});
                         SelectObject(memory,old);
                         DeleteDC(memory);
                     }
