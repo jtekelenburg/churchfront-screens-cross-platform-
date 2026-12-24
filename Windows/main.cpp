@@ -534,7 +534,8 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     // Until media, alpha and transforms are supported, retain the legacy path
     // for slides that require them instead of silently dropping their text.
     for (const auto& e : slide.elements) {
-        if (e.opacity != 1 || e.rotation != 0 || e.box.w <= 0 || e.box.h <= 0) return false;
+        if (e.rotation != 0 || e.box.w <= 0 || e.box.h <= 0) return false;
+        if (e.kind != ElementKind::Image && e.opacity != 1) return false;
         if (e.kind == ElementKind::Text) {
             if (!e.style || e.fill || e.stroke || e.style->color.a != 1) return false;
         } else if (e.kind == ElementKind::Shape) {
@@ -577,7 +578,7 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
                         SetStretchBltMode(dc,HALFTONE);
                         SetBrushOrgEx(dc,0,0,nullptr);
                         AlphaBlend(dc,area.left+(area.right-area.left-w)/2,area.top+(area.bottom-area.top-h)/2,
-                            w,h,memory,0,0,info.bmWidth,info.bmHeight,BLENDFUNCTION{AC_SRC_OVER,0,255,AC_SRC_ALPHA});
+                            w,h,memory,0,0,info.bmWidth,info.bmHeight,BLENDFUNCTION{AC_SRC_OVER,0,static_cast<BYTE>(std::clamp(e.opacity,0.0,1.0)*255+0.5),AC_SRC_ALPHA});
                         SelectObject(memory,old);
                         DeleteDC(memory);
                     }
