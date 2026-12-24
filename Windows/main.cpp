@@ -44,6 +44,7 @@ struct Show {
     HWND editor{}, edit{}, cancelEdit{}, dialogOwner{};
     std::vector<Display> monitors;
     Presentation presentation;
+    std::filesystem::path assetDirectory;
     size_t presentationRevision = 0;
     bool canSave = false;
     nlohmann::json savedTextPresentation;
@@ -117,6 +118,7 @@ void installPresentation(Presentation loaded, bool canSave) {
     show.canSave = canSave;
     show.savedTextPresentation = nullptr;
     show.presentation = std::move(loaded);
+    show.assetDirectory.clear();
     show.liveSlide = -1;
     show.blackedOut = false;
     refreshSlideList();
@@ -132,6 +134,7 @@ void loadPresentation(const std::filesystem::path& path) {
         auto loaded = readPresentation(document);
         const bool editable = isEditableTextExport(document);
         installPresentation(std::move(loaded), editable);
+        show.assetDirectory = path.parent_path();
         if (editable) show.savedTextPresentation = std::move(document);
         return;
     }
@@ -451,6 +454,8 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
         } else if (e.kind == ElementKind::Shape) {
             if ((e.fill && e.fill->a != 1) || (e.stroke && e.stroke->a != 1)) return false;
             if (e.shape != "rectangle" && e.shape != "ellipse" && e.shape != "triangle" && e.shape != "line") return false;
+        } else if (e.kind == ElementKind::Image) {
+            if (e.imagePath.empty() || show.assetDirectory.empty()) return false;
         } else return false;
     }
     const double scale = std::min(bounds.right / 1920.0, bounds.bottom / 1080.0);
@@ -462,6 +467,39 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds) {
     for (const auto& e : slide.elements) {
         RECT area{pixel(ox + e.box.x * scale), pixel(oy + e.box.y * scale),
                   pixel(ox + (e.box.x + e.box.w) * scale), pixel(oy + (e.box.y + e.box.h) * scale)};
+        if (e.kind == ElementKind::Image) {
+            // Only local relative BMP assets in the presentation directory.
+            // Missing or unsupported images leave their box empty.
+            try {
+                const auto relative = std::filesystem::u8path(e.imagePath);
+                if (relative.has_root_path() || identifier(relative.extension().u8string()) != ".bmp") continue;
+                const auto root = std::filesystem::canonical(show.assetDirectory);
+                const auto file = std::filesystem::canonical(root / relative);
+                auto inside = file.lexically_relative(root);
+                if (inside.empty() || inside.has_root_path() || *inside.begin() == L"..") continue;
+                if (!std::filesystem::is_regular_file(file) || std::filesystem::file_size(file) > 64*1024*1024) continue;
+                auto bitmap = static_cast<HBITMAP>(LoadImageW(nullptr,file.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE | LR_CREATEDIBSECTION));
+                if (!bitmap) continue;
+                BITMAP info{};
+                if (GetObjectW(bitmap,sizeof(info),&info) && info.bmWidth > 0 && info.bmHeight > 0 &&
+                    area.right > area.left && area.bottom > area.top) {
+                    HDC memory = CreateCompatibleDC(dc);
+                    if (memory) {
+                        auto old = SelectObject(memory,bitmap);
+                        const double fit = std::min((area.right-area.left)/double(info.bmWidth),(area.bottom-area.top)/double(info.bmHeight));
+                        const int w = std::max(1,int(info.bmWidth*fit)), h = std::max(1,int(info.bmHeight*fit));
+                        SetStretchBltMode(dc,HALFTONE);
+                        SetBrushOrgEx(dc,0,0,nullptr);
+                        StretchBlt(dc,area.left+(area.right-area.left-w)/2,area.top+(area.bottom-area.top-h)/2,
+                            w,h,memory,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
+                        SelectObject(memory,old);
+                        DeleteDC(memory);
+                    }
+                }
+                DeleteObject(bitmap);
+            } catch (const std::exception&) { /* Missing or inaccessible local asset. */ }
+            continue;
+        }
         if (e.kind == ElementKind::Shape) {
             auto rgb = [](const ElementColor& c) {
                 return RGB(static_cast<int>(c.r*255),static_cast<int>(c.g*255),static_cast<int>(c.b*255));
