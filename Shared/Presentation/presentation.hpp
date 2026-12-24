@@ -3,6 +3,7 @@
 #include "CueScreensSlideCore.h"
 
 #include <algorithm>
+#include <optional>
 #include <initializer_list>
 #include <istream>
 #include <iterator>
@@ -19,10 +20,25 @@ struct ElementBox {
 
 enum class ElementKind { Text, Image, Shape, Media, Unknown };
 
+struct ElementColor {
+    double r = 1, g = 1, b = 1, a = 1;
+};
+
+struct ElementTextStyle {
+    std::string font = "Figtree", hAlign = "center", vAlign = "middle";
+    double size = 88, lineSpacing = 8, tracking = 0;
+    int weight = 700;
+    bool italic = false, uppercase = false, shrinkToFit = true;
+    ElementColor color;
+};
+
 struct SlideElement {
     ElementKind kind = ElementKind::Text;
     std::string id, text, imagePath, shape = "rectangle";
     ElementBox box;
+    std::optional<ElementTextStyle> style;
+    std::optional<ElementColor> fill, stroke;
+    double strokeWidth = 0, cornerRadius = 0;
     double opacity = 1, rotation = 0;
     nlohmann::json source;
 };
@@ -59,6 +75,34 @@ inline double numberField(const nlohmann::json& object, const char* key, double 
     return value.is_number() ? value.get<double>() : fallback;
 }
 
+inline bool boolField(const nlohmann::json& object, const char* key, bool fallback) {
+    const auto& value = field(object, key);
+    return value.is_boolean() ? value.get<bool>() : fallback;
+}
+
+inline ElementColor readColor(const nlohmann::json& value) {
+    auto channel = [&](const char* key) { return std::clamp(numberField(value,key,1),0.0,1.0); };
+    return {channel("r"),channel("g"),channel("b"),channel("a")};
+}
+
+inline ElementTextStyle readTextStyle(const nlohmann::json& value) {
+    ElementTextStyle s;
+    auto font = textField(value,"font");
+    if (!font.empty()) s.font = font;
+    auto h = textField(value,"hAlign"), v = textField(value,"vAlign");
+    if (h == "leading" || h == "center" || h == "trailing") s.hAlign = h;
+    if (v == "top" || v == "middle" || v == "bottom") s.vAlign = v;
+    s.size = std::max(1.0,numberField(value,"size",88));
+    s.weight = static_cast<int>(std::clamp(numberField(value,"weight",700),100.0,900.0));
+    s.lineSpacing = numberField(value,"lineSpacing",8);
+    s.tracking = numberField(value,"tracking",0);
+    s.italic = boolField(value,"italic",false);
+    s.uppercase = boolField(value,"uppercase",false);
+    s.shrinkToFit = boolField(value,"shrinkToFit",true);
+    s.color = readColor(field(value,"color"));
+    return s;
+}
+
 inline SlideElement readElement(const nlohmann::json& value) {
     SlideElement e;
     e.source = value;
@@ -76,6 +120,11 @@ inline SlideElement readElement(const nlohmann::json& value) {
              numberField(box,"w",1680), numberField(box,"h",900)};
     e.opacity = std::clamp(numberField(value,"opacity",1),0.0,1.0);
     e.rotation = numberField(value,"rotation",0);
+    if (field(value,"style").is_object()) e.style = readTextStyle(field(value,"style"));
+    if (field(value,"fill").is_object()) e.fill = readColor(field(value,"fill"));
+    if (field(value,"stroke").is_object()) e.stroke = readColor(field(value,"stroke"));
+    e.strokeWidth = std::max(0.0,numberField(value,"strokeWidth",0));
+    e.cornerRadius = std::max(0.0,numberField(value,"cornerRadius",0));
     return e;
 }
 
