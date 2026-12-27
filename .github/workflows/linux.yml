@@ -1,0 +1,22 @@
+name: Linux desktop
+on:
+  push:
+    branches: ['cross-platform/**', main]
+    paths: ['Linux/**', 'Shared/**', 'Sources/CueScreensSlideCore/**', 'Windows/CMakeLists.txt', '.github/workflows/linux.yml']
+  pull_request:
+    paths: ['Linux/**', 'Shared/**', 'Sources/CueScreensSlideCore/**', 'Windows/CMakeLists.txt', '.github/workflows/linux.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev
+      - run: cmake -S Linux -B build-linux -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-linux --parallel
+      - run: ctest --test-dir build-linux --output-on-failure
+      - run: QT_QPA_PLATFORM=offscreen ./build-linux/churchfront-screens --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: churchfront-screens-linux-amd64
+          path: build-linux/churchfront-screens
