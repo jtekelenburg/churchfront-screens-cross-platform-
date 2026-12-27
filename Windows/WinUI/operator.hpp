@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include "service_playlist.hpp"
 
 namespace {
 namespace xaml = winrt::Microsoft::UI::Xaml;
@@ -623,7 +624,50 @@ private:
                 slides.ScrollIntoView(slides.Items().GetAt(sectionStarts[i]));
             }
         });
-        place(sectionGrid,sections,0);
+        controls::StackPanel servicePanel;
+        servicePanel.Spacing(4);
+        servicePanel.Children().Append(label(L"Service playlist",14));
+        serviceItems=controls::ListView{};
+        serviceItems.MaxHeight(180);
+        servicePanel.Children().Append(serviceItems);
+        auto append=button(L"Add presentation…");
+        append.Click([this](auto&&,auto&&){
+            if(show.editing) return;
+            std::wstring path(32768,L'\0');
+            OPENFILENAMEW dialog{};
+            dialog.lStructSize=sizeof(dialog);
+            dialog.hwndOwner=ownerWindow();
+            dialog.lpstrFilter=L"Presentations (*.json;*.txt)\0*.json;*.txt\0";
+            dialog.lpstrFile=path.data();
+            dialog.nMaxFile=static_cast<DWORD>(path.size());
+            dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+            if(!GetOpenFileNameW(&dialog)) return;
+            auto file=std::filesystem::path(path.c_str());
+            playlist.add({file.stem().u8string(),file});
+            serviceItems.Items().Append(winrt::box_value(winrt::hstring(file.stem().wstring())));
+        });
+        servicePanel.Children().Append(append);
+        auto select=button(L"Preview service item");
+        select.Click([this](auto&&,auto&&){
+            int i=serviceItems.SelectedIndex();
+            if(show.editing || i<0 || static_cast<size_t>(i)>=playlist.entries.size()) return;
+            try { loadServicePresentation(playlist.entries[i].file); refresh(); }
+            catch(const std::exception& e) { MessageBoxW(ownerWindow(),wide(e.what()).c_str(),L"Service item",MB_OK|MB_ICONWARNING); }
+        });
+        servicePanel.Children().Append(select);
+        auto erase=button(L"Remove service item");
+        erase.Click([this](auto&&,auto&&){
+            int i=serviceItems.SelectedIndex();
+            if(show.editing || i<0 || static_cast<size_t>(i)>=playlist.entries.size()) return;
+            playlist.remove(static_cast<size_t>(i));
+            serviceItems.Items().RemoveAt(static_cast<uint32_t>(i));
+        });
+        servicePanel.Children().Append(erase);
+        sections.MaxHeight(180);
+        servicePanel.Children().Append(sections);
+        controls::ScrollViewer serviceScroll;
+        serviceScroll.Content(servicePanel);
+        place(sectionGrid,serviceScroll,0);
         place(sectionGrid,slides,0,1);
         place(slideGrid,sectionGrid,1);
         place(sidebar,slideGrid,1);
@@ -789,7 +833,9 @@ private:
     controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr}, remove{nullptr};
     controls::Button add{nullptr}, moveUp{nullptr}, moveDown{nullptr};
     controls::GridView slides{nullptr};
-    controls::ListView sections{nullptr};
+    controls::ListView sections{nullptr}, serviceItems{nullptr};
+    service::Playlist playlist;
+
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
     controls::TextBlock slideCount{nullptr}, emptyHint{nullptr}, outputStatus{nullptr};
