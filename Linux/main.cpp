@@ -110,6 +110,18 @@ int main(int argc,char** argv){
     slides->setWordWrap(true);
     slides->setUniformItemSizes(true);
     layout->addWidget(slides);
+    auto* monitors=new QHBoxLayout;
+    layout->addLayout(monitors);
+    auto* preview=new Projection;
+    auto* liveMonitor=new Projection;
+    for(auto* panel:{preview,liveMonitor}) panel->setMinimumSize(240,135);
+    auto* previewColumn=new QVBoxLayout;
+    auto* liveColumn=new QVBoxLayout;
+    previewColumn->addWidget(new QLabel("Preview")); previewColumn->addWidget(preview);
+    liveColumn->addWidget(new QLabel("Live")); liveColumn->addWidget(liveMonitor);
+    monitors->addLayout(previewColumn); monitors->addLayout(liveColumn);
+    auto* goLive=new QPushButton("Go Live"); controls->addWidget(goLive);
+    int liveIndex=-1;
     Projection projection;
     projection.setWindowTitle("Audience output");
     Presentation presentation;
@@ -122,19 +134,31 @@ int main(int argc,char** argv){
     QObject::connect(&app,&QGuiApplication::screenAdded,&window,[&](QScreen*){refreshScreens();});
     QObject::connect(&app,&QGuiApplication::screenRemoved,&window,[&](QScreen*){refreshScreens();});
     auto refresh=[&](){
-        int i=slides->currentRow();
-        projection.words=(!blackout->isChecked() && i>=0 && size_t(i)<presentation.slides.size())
-            ?QString::fromStdString(presentation.slides[i].text):QString();
-        projection.slide.reset();
-        if(!blackout->isChecked() && i>=0 && size_t(i)<presentation.slides.size()) projection.slide=presentation.slides[i];
-        projection.update();
+        auto assign=[&](Projection& panel,int i,bool blank){
+            panel.assetRoot=projection.assetRoot;
+            panel.slide.reset(); panel.words.clear();
+            if(!blank && i>=0 && size_t(i)<presentation.slides.size()){
+                panel.slide=presentation.slides[i];
+                panel.words=QString::fromStdString(panel.slide->text);
+            }
+            panel.update();
+        };
+        assign(*preview,slides->currentRow(),false);
+        assign(projection,liveIndex,blackout->isChecked());
+        assign(*liveMonitor,liveIndex,blackout->isChecked());
+        goLive->setEnabled(slides->currentRow()>=0 && slides->currentRow()!=liveIndex);
     };
+    QObject::connect(goLive,&QPushButton::clicked,&window,[&](){
+        const int selected=slides->currentRow();
+        if(selected>=0 && size_t(selected)<presentation.slides.size()){liveIndex=selected;refresh();}
+    });
     QObject::connect(open,&QPushButton::clicked,&window,[&](){
         auto path=QFileDialog::getOpenFileName(&window,"Open presentation",{},"JSON (*.json)");
         if(path.isEmpty()) return;
         try{
             std::ifstream stream(path.toStdString());
             auto loaded=readPresentation(stream);
+            liveIndex=-1;
             presentation=std::move(loaded);
             projection.assetRoot=QFileInfo(path).absoluteDir().canonicalPath();
             slides->clear();
