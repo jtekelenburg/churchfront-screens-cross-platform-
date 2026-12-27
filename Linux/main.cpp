@@ -1,4 +1,6 @@
 #include <QApplication>
+#include <QShortcut>
+#include <QKeySequence>
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -190,6 +192,19 @@ int main(int argc,char** argv){
         projection.setGeometry(screens[i]->geometry());
         projection.showFullScreen();
     });
+    auto shortcut=[&](const QKeySequence& key,auto action){
+        auto* binding=new QShortcut(key,&window);
+        binding->setContext(Qt::WindowShortcut);
+        binding->setAutoRepeat(false);
+        QObject::connect(binding,&QShortcut::activated,&window,action);
+    };
+    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Return),[&](){if(goLive->isEnabled())goLive->click();});
+    shortcut(QKeySequence(Qt::CTRL | Qt::Key_B),[&](){blackout->click();});
+    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Right),[&](){if(liveIndex+1<int(presentation.slides.size())){++liveIndex;slides->setCurrentRow(liveIndex);refresh();}});
+    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Left),[&](){if(liveIndex>0){--liveIndex;slides->setCurrentRow(liveIndex);refresh();}});
+    goLive->setToolTip("Go Live (Ctrl+Enter)");
+    blackout->setToolTip("Blackout / restore (Ctrl+B)");
+    refresh();
     window.resize(900,600);
     window.show();
     if(app.arguments().contains("--smoke-test")) return 0;
