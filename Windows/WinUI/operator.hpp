@@ -629,6 +629,31 @@ private:
         servicePanel.Children().Append(label(L"Service playlist",14));
         serviceItems=controls::ListView{};
         serviceItems.MaxHeight(180);
+        serviceItems.CanDragItems(true);
+        serviceItems.CanReorderItems(true);
+        serviceItems.AllowDrop(true);
+        serviceItems.DragItemsStarting([this](auto&&,auto&& args){
+            if(show.editing) {args.Cancel(true);return;}
+            // Unique tags preserve identity even when presentation titles match.
+            for(uint32_t i=0;i<serviceItems.Items().Size();++i){
+                auto item=serviceItems.Items().GetAt(i).try_as<controls::ListViewItem>();
+                if(item) item.Tag(winrt::box_value(i));
+            }
+        });
+        serviceItems.DragItemsCompleted([this](auto&&,auto&&){
+            if(serviceItems.Items().Size()!=playlist.entries.size()) return;
+            std::vector<service::Entry> reordered;
+            std::vector<bool> seen(playlist.entries.size(),false);
+            for(uint32_t i=0;i<serviceItems.Items().Size();++i){
+                auto item=serviceItems.Items().GetAt(i).try_as<controls::ListViewItem>();
+                if(!item || !item.Tag()) return;
+                auto index=winrt::unbox_value<uint32_t>(item.Tag());
+                if(index>=seen.size() || seen[index]) return;
+                seen[index]=true;
+                reordered.push_back(playlist.entries[index]);
+            }
+            playlist.entries=std::move(reordered);
+        });
         servicePanel.Children().Append(serviceItems);
         auto append=button(L"Add presentation…");
         append.Click([this](auto&&,auto&&){
@@ -644,7 +669,9 @@ private:
             if(!GetOpenFileNameW(&dialog)) return;
             auto file=std::filesystem::path(path.c_str());
             playlist.add({file.stem().u8string(),file});
-            serviceItems.Items().Append(winrt::box_value(winrt::hstring(file.stem().wstring())));
+            controls::ListViewItem item;
+            item.Content(winrt::box_value(winrt::hstring(file.stem().wstring())));
+            serviceItems.Items().Append(item);
         });
         servicePanel.Children().Append(append);
         auto select=button(L"Preview service item");
@@ -665,8 +692,11 @@ private:
         servicePanel.Children().Append(erase);
         auto rebuildService=[this](int selection){
             serviceItems.Items().Clear();
-            for(const auto& entry:playlist.entries)
-                serviceItems.Items().Append(winrt::box_value(winrt::hstring(wide(entry.title))));
+            for(const auto& entry:playlist.entries){
+                controls::ListViewItem item;
+                item.Content(winrt::box_value(winrt::hstring(wide(entry.title))));
+                serviceItems.Items().Append(item);
+            }
             serviceItems.SelectedIndex(selection);
         };
         auto reorder=[this,rebuildService](int delta){
