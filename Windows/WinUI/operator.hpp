@@ -663,6 +663,72 @@ private:
             serviceItems.Items().RemoveAt(static_cast<uint32_t>(i));
         });
         servicePanel.Children().Append(erase);
+        auto rebuildService=[this](int selection){
+            serviceItems.Items().Clear();
+            for(const auto& entry:playlist.entries)
+                serviceItems.Items().Append(winrt::box_value(winrt::hstring(wide(entry.title))));
+            serviceItems.SelectedIndex(selection);
+        };
+        auto reorder=[this,rebuildService](int delta){
+            int i=serviceItems.SelectedIndex(), j=i+delta;
+            if(show.editing || i<0 || j<0 || static_cast<size_t>(i)>=playlist.entries.size() || static_cast<size_t>(j)>=playlist.entries.size()) return;
+            playlist.move(static_cast<size_t>(i),static_cast<size_t>(j));
+            rebuildService(j);
+        };
+        auto earlier=button(L"Service item up");
+        earlier.Click([reorder](auto&&,auto&&){reorder(-1);});
+        servicePanel.Children().Append(earlier);
+        auto later=button(L"Service item down");
+        later.Click([reorder](auto&&,auto&&){reorder(1);});
+        servicePanel.Children().Append(later);
+        auto servicePath=[](bool saving)->std::filesystem::path{
+            std::wstring path(32768,L'\0');
+            OPENFILENAMEW dialog{};
+            dialog.lStructSize=sizeof(dialog);
+            dialog.hwndOwner=ownerWindow();
+            dialog.lpstrFilter=L"Churchfront service (*.json)\0*.json\0";
+            dialog.lpstrFile=path.data();
+            dialog.nMaxFile=static_cast<DWORD>(path.size());
+            dialog.lpstrDefExt=L"json";
+            dialog.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(saving?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
+            if(!(saving?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))) return {};
+            return std::filesystem::path(path.c_str());
+        };
+        auto saveService=button(L"Save service…");
+        saveService.Click([this,servicePath](auto&&,auto&&){
+            try {
+                auto path=servicePath(true);
+                if(path.empty()) return;
+                auto copy=playlist;
+                copy.name=path.stem().u8string();
+                for(auto& e:copy.entries){
+                    auto relative=e.file.lexically_relative(path.parent_path());
+                    if(!relative.empty()) e.file=relative;
+                }
+                auto data=service::encode(copy).dump(2);
+                auto temp=path; temp+=L".tmp";
+                {std::ofstream out(temp,std::ios::binary|std::ios::trunc);
+                 out<<data; out.close(); if(!out) throw std::runtime_error("Cannot write service file");}
+                if(!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+                    throw std::runtime_error("Cannot replace service file");
+            } catch(const std::exception& e){MessageBoxW(ownerWindow(),wide(e.what()).c_str(),L"Save service",MB_OK|MB_ICONWARNING);}
+        });
+        servicePanel.Children().Append(saveService);
+        auto openService=button(L"Open service…");
+        openService.Click([this,servicePath,rebuildService](auto&&,auto&&){
+            if(show.editing) return;
+            try {
+                auto path=servicePath(false);
+                if(path.empty()) return;
+                std::ifstream in(path,std::ios::binary);
+                if(!in) throw std::runtime_error("Cannot read service file");
+                auto loaded=service::decode(nlohmann::json::parse(in));
+                for(auto& e:loaded.entries) e.file=(path.parent_path()/e.file).lexically_normal();
+                playlist=std::move(loaded);
+                rebuildService(-1);
+            } catch(const std::exception& e){MessageBoxW(ownerWindow(),wide(e.what()).c_str(),L"Open service",MB_OK|MB_ICONWARNING);}
+        });
+        servicePanel.Children().Append(openService);
         sections.MaxHeight(180);
         servicePanel.Children().Append(sections);
         controls::ScrollViewer serviceScroll;
