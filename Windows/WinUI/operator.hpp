@@ -336,10 +336,10 @@ private:
             for (size_t i=0;i<show.presentation.slides.size();++i) {
                 const auto& slide=show.presentation.slides[i];
                 controls::StackPanel card;
-                card.Width(156);
+                card.Width(thumbnailWidth);
                 card.Spacing(4);
                 controls::Border frame;
-                frame.Height(88);
+                frame.Height(thumbnailWidth*9/16);
                 frame.Background(brush(0,0,0));
                 auto bitmap=renderSlidePreview(static_cast<int>(i),240,135);
                 if (bitmap) {
@@ -367,8 +367,16 @@ private:
             }
             thumbnailRevision=show.presentationRevision;
         }
+        for(uint32_t i=0;i<items.Size();++i){
+            auto card=items.GetAt(i).as<controls::StackPanel>();
+            auto label=card.Children().GetAt(1).as<controls::TextBlock>();
+            bool live=static_cast<int>(i)==show.liveSlide;
+            label.Text(winrt::hstring((live?L"LIVE — ":L"")+std::to_wstring(i+1)+L". "+wide(show.presentation.slides[i].label)));
+            card.Background(live?brush(20,100,65):brush(13,22,36));
+        }
         slides.SelectedIndex(selection);
     }
+    double thumbnailWidth=156;
     size_t thumbnailRevision=static_cast<size_t>(-1);
     int previewIndex() const {
         return pendingSlide >= 0 ? pendingSlide : show.liveSlide;
@@ -570,7 +578,23 @@ private:
 
         slides = controls::GridView{};
         slides.Background(brush(13, 22, 36));
-        place(sidebar, slides, 1);
+        controls::Grid slideGrid;
+        row(slideGrid, GridUnitType::Auto);
+        row(slideGrid, GridUnitType::Star);
+        controls::Slider zoom;
+        zoom.Minimum(100); zoom.Maximum(260); zoom.Value(thumbnailWidth);
+        zoom.Header(winrt::box_value(L"Thumbnail size"));
+        zoom.ValueChanged([this](auto&&,auto&& args){
+            thumbnailWidth=args.NewValue();
+            for(uint32_t i=0;i<slides.Items().Size();++i){
+                auto card=slides.Items().GetAt(i).as<controls::StackPanel>();
+                card.Width(thumbnailWidth);
+                card.Children().GetAt(0).as<controls::Border>().Height(thumbnailWidth*9/16);
+            }
+        });
+        place(slideGrid,zoom,0);
+        place(slideGrid,slides,1);
+        place(sidebar,slideGrid,1);
 
         controls::Grid slideActions;
         slideActions.RowSpacing(6);
