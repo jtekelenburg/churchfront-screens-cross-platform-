@@ -11,6 +11,11 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPainterPath>
+#include <QImageReader>
+#include <QFileInfo>
+#include <QDir>
+#include <optional>
 #include <QPointer>
 #include <fstream>
 #include "presentation.hpp"
@@ -18,9 +23,56 @@
 class Projection : public QWidget {
 public:
     QString words;
+    std::optional<Slide> slide;
+    QString assetRoot;
+    bool rich(QPainter& p) {
+        if (!slide || slide->elements.empty()) return false;
+        for (const auto& e:slide->elements) {
+            if (e.box.w<=0 || e.box.h<=0) return false;
+            if (e.kind==ElementKind::Text && !e.style) return false;
+            if (e.kind!=ElementKind::Text && e.kind!=ElementKind::Shape && e.kind!=ElementKind::Image) return false;
+        }
+        const double scale=std::min(width()/1920.0,height()/1080.0);
+        p.save(); p.translate((width()-1920*scale)/2,(height()-1080*scale)/2); p.scale(scale,scale);
+        p.setClipRect(QRectF(0,0,1920,1080));
+        p.setRenderHints(QPainter::Antialiasing|QPainter::TextAntialiasing|QPainter::SmoothPixmapTransform);
+        auto color=[](const ElementColor& c){return QColor::fromRgbF(c.r,c.g,c.b,c.a);};
+        for (const auto& e:slide->elements) {
+            QRectF box(e.box.x,e.box.y,e.box.w,e.box.h);
+            p.save(); p.setOpacity(e.opacity); p.translate(box.center()); p.rotate(e.rotation); p.translate(-box.center());
+            if (e.kind==ElementKind::Shape) {
+                p.setBrush(e.fill?QBrush(color(*e.fill)):QBrush(Qt::NoBrush));
+                p.setPen(e.stroke && e.strokeWidth>0?QPen(color(*e.stroke),e.strokeWidth):QPen(Qt::NoPen));
+                if(e.shape=="ellipse") p.drawEllipse(box);
+                else if(e.shape=="line") p.drawLine(box.topLeft(),box.bottomRight());
+                else if(e.shape=="triangle") {QPolygonF poly; poly<<QPointF(box.center().x(),box.top())<<box.bottomRight()<<box.bottomLeft();p.drawPolygon(poly);}
+                else p.drawRoundedRect(box,e.cornerRadius,e.cornerRadius);
+            } else if(e.kind==ElementKind::Image) {
+                auto relative=QString::fromStdString(e.imagePath);
+                auto file=QFileInfo(QDir(assetRoot).filePath(relative));
+                auto canonical=file.canonicalFilePath();
+                if(QDir::isRelativePath(relative) && !assetRoot.isEmpty() && canonical.startsWith(assetRoot+QDir::separator()) && file.isFile() && file.size()<=64*1024*1024) {
+                    QImageReader reader(canonical); auto size=reader.size();
+                    if(size.isValid() && size.width()<=8192 && size.height()<=8192 && qint64(size.width())*size.height()<=16777216) {
+                        auto image=reader.read(); if(!image.isNull()){QSizeF fit=image.size();fit.scale(box.size(),Qt::KeepAspectRatio);p.drawImage(QRectF(box.center()-QPointF(fit.width()/2,fit.height()/2),fit),image);}
+                    }
+                }
+            } else {
+                const auto& st=*e.style; auto text=QString::fromStdString(e.text); if(st.uppercase)text=text.toUpper();
+                QFont font(QString::fromStdString(st.font));font.setWeight(static_cast<QFont::Weight>(std::clamp(st.weight,100,900)));font.setItalic(st.italic);
+                int flags=Qt::TextWordWrap|(st.hAlign=="leading"?Qt::AlignLeft:st.hAlign=="trailing"?Qt::AlignRight:Qt::AlignHCenter)|(st.vAlign=="top"?Qt::AlignTop:st.vAlign=="bottom"?Qt::AlignBottom:Qt::AlignVCenter);
+                p.setPen(color(st.color));p.setClipRect(box,Qt::IntersectClip);
+                for(int size=int(std::clamp(st.size,1.0,4096.0));;size=std::max(1,size-4)){font.setPixelSize(size);p.setFont(font);auto m=p.boundingRect(box,flags,text);if(!st.shrinkToFit||size==1||(m.width()<=box.width()&&m.height()<=box.height()))break;}
+                p.drawText(box,flags,text);
+            }
+            p.restore();
+        }
+        p.restore();return true;
+    }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.fillRect(rect(),Qt::black);
+        if(rich(p)) return;
         p.setPen(Qt::white);
         auto area=rect().adjusted(width()/16,height()/16,-width()/16,-height()/16);
         QFont font("Sans Serif");
@@ -63,6 +115,8 @@ int main(int argc,char** argv){
         int i=slides->currentRow();
         projection.words=(!blackout->isChecked() && i>=0 && size_t(i)<presentation.slides.size())
             ?QString::fromStdString(presentation.slides[i].text):QString();
+        projection.slide.reset();
+        if(!blackout->isChecked() && i>=0 && size_t(i)<presentation.slides.size()) projection.slide=presentation.slides[i];
         projection.update();
     };
     QObject::connect(open,&QPushButton::clicked,&window,[&](){
@@ -72,6 +126,7 @@ int main(int argc,char** argv){
             std::ifstream stream(path.toStdString());
             auto loaded=readPresentation(stream);
             presentation=std::move(loaded);
+            projection.assetRoot=QFileInfo(path).absoluteDir().canonicalPath();
             slides->clear();
             for(const auto& slide:presentation.slides) slides->addItem(QString::fromStdString(slide.label+" — "+slide.text));
             slides->setCurrentRow(presentation.slides.empty()?-1:0);
