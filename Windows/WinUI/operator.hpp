@@ -305,7 +305,13 @@ public:
         edit.Content(winrt::box_value(show.editing ? L"Apply text" : L"Edit slide…"));
         cancel.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         draft.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
-        previewBorder.Visibility(show.editing ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
+        monitorGrid.Visibility(show.editing ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
+        auto liveBitmap=show.blackedOut ? xaml::Media::Imaging::WriteableBitmap{nullptr} : renderSlidePreview(show.liveSlide);
+        liveImage.Source(liveBitmap);
+        liveImage.Visibility(liveBitmap ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
+        liveWords.Text(winrt::hstring(show.blackedOut ? std::wstring{} : liveText()));
+        liveWords.Visibility(liveBitmap ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
+        liveCaption.Text(winrt::hstring(show.blackedOut ? L"Live — blackout" : show.liveSlide<0 ? L"Live — no slide" : L"Live — slide "+std::to_wstring(show.liveSlide+1)));
         refreshing = false;
     }
 
@@ -624,7 +630,30 @@ private:
         place(previewLayout, emptyHint, 1);
         previewBorder = panel(previewLayout);
         previewBorder.Background(brush(6, 12, 22));
-        place(body, previewBorder, 1);
+        controls::Grid monitors;
+        monitors.RowSpacing(8);
+        row(monitors, GridUnitType::Star);
+        row(monitors, GridUnitType::Star);
+        place(monitors, previewBorder, 0);
+        controls::Grid liveLayout;
+        liveLayout.Margin({12,8,12,8});
+        row(liveLayout, GridUnitType::Auto);
+        row(liveLayout, GridUnitType::Star);
+        liveCaption=label(L"Live",13,true);
+        place(liveLayout,liveCaption,0);
+        liveImage=controls::Image{};
+        liveImage.Stretch(xaml::Media::Stretch::Uniform);
+        place(liveLayout,liveImage,1);
+        liveWords=label(L"",22);
+        liveWords.TextWrapping(xaml::TextWrapping::Wrap);
+        liveWords.TextAlignment(xaml::TextAlignment::Center);
+        liveWords.VerticalAlignment(xaml::VerticalAlignment::Center);
+        place(liveLayout,liveWords,1);
+        auto livePanel=panel(liveLayout);
+        livePanel.Background(brush(6,12,22));
+        place(monitors,livePanel,1);
+        monitorGrid=monitors;
+        place(body,monitors,1);
 
         draft = controls::TextBox{};
         draft.Header(winrt::box_value(L"Slide text"));
@@ -695,7 +724,9 @@ private:
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
     controls::TextBlock slideCount{nullptr}, emptyHint{nullptr}, outputStatus{nullptr};
     controls::Border previewBorder{nullptr};
-    controls::Image previewImage{nullptr};
+    controls::Image previewImage{nullptr}, liveImage{nullptr};
+    controls::TextBlock liveCaption{nullptr}, liveWords{nullptr};
+    controls::Grid monitorGrid{nullptr};
     controls::TextBox draft{nullptr};
 };
 
