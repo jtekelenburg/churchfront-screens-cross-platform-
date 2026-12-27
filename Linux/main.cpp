@@ -120,7 +120,23 @@ int main(int argc,char** argv){
         slides->setIconSize(QSize(w,w*9/16));
         slides->setGridSize(QSize(w+20,w*9/16+40));
     });
-    layout->addWidget(slides);
+    auto* navigation=new QHBoxLayout;
+    auto* sections=new QListWidget;
+    sections->setMaximumWidth(220);
+    sections->setToolTip("Jump to a presentation section");
+    auto* sectionColumn=new QVBoxLayout;
+    sectionColumn->addWidget(new QLabel("Service sections"));
+    sectionColumn->addWidget(sections);
+    navigation->addLayout(sectionColumn);
+    navigation->addWidget(slides,1);
+    layout->addLayout(navigation,1);
+    QObject::connect(sections,&QListWidget::itemClicked,&window,[=](QListWidgetItem* item){
+        int index=item->data(Qt::UserRole).toInt();
+        if(index>=0 && index<slides->count()){
+            slides->setCurrentRow(index);
+            slides->scrollToItem(slides->item(index));
+        }
+    });
     auto* monitors=new QHBoxLayout;
     layout->addLayout(monitors);
     auto* preview=new Projection;
@@ -178,10 +194,22 @@ int main(int argc,char** argv){
             presentation=std::move(loaded);
             projection.assetRoot=QFileInfo(path).absoluteDir().canonicalPath();
             slides->clear();
+            sections->clear();
+            QString lastSection;
+            int slideIndex=0;
             Projection thumbnail;
             thumbnail.resize(240,135);
             thumbnail.assetRoot=projection.assetRoot;
             for(const auto& slide:presentation.slides) {
+                auto section=QString::fromStdString(slide.section);
+                if(section.isEmpty())section=QStringLiteral("Untitled section");
+                if(slideIndex==0 || section!=lastSection){
+                    auto* entry=new QListWidgetItem(section);
+                    entry->setData(Qt::UserRole,slideIndex);
+                    sections->addItem(entry);
+                    lastSection=section;
+                }
+                ++slideIndex;
                 thumbnail.slide=slide;
                 thumbnail.words=QString::fromStdString(slide.text);
                 QPixmap frame(thumbnail.size());
