@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QSlider>
 #include <QShortcut>
 #include <QKeySequence>
 #include <QWidget>
@@ -111,6 +112,14 @@ int main(int argc,char** argv){
     slides->setGridSize(QSize(260,175));
     slides->setWordWrap(true);
     slides->setUniformItemSizes(true);
+    auto* zoom=new QSlider(Qt::Horizontal);
+    zoom->setRange(120,360); zoom->setValue(240);
+    zoom->setToolTip("Thumbnail width");
+    controls->addWidget(new QLabel("Thumbnails")); controls->addWidget(zoom);
+    QObject::connect(zoom,&QSlider::valueChanged,&window,[=](int w){
+        slides->setIconSize(QSize(w,w*9/16));
+        slides->setGridSize(QSize(w+20,w*9/16+40));
+    });
     layout->addWidget(slides);
     auto* monitors=new QHBoxLayout;
     layout->addLayout(monitors);
@@ -148,6 +157,11 @@ int main(int argc,char** argv){
         assign(*preview,slides->currentRow(),false);
         assign(projection,liveIndex,blackout->isChecked());
         assign(*liveMonitor,liveIndex,blackout->isChecked());
+        for(int j=0;j<slides->count();++j){
+            auto* item=slides->item(j);
+            item->setBackground(j==liveIndex?QBrush(QColor(20,100,65)):QBrush());
+            item->setText(j==liveIndex?QStringLiteral("LIVE — ")+QString::fromStdString(presentation.slides[j].label):QString::fromStdString(presentation.slides[j].label));
+        }
         goLive->setEnabled(slides->currentRow()>=0 && slides->currentRow()!=liveIndex);
     };
     QObject::connect(goLive,&QPushButton::clicked,&window,[&](){
