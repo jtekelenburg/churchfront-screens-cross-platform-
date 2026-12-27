@@ -27,6 +27,7 @@
 #endif
 
 #include <filesystem>
+#include <optional>
 #include <map>
 #include <memory>
 #include <fstream>
@@ -62,6 +63,10 @@ struct Show {
     bool canSave = false;
     nlohmann::json savedTextPresentation;
     int liveSlide = -1;
+    std::optional<Presentation> detachedLive;
+    std::filesystem::path detachedAssets;
+    int detachedIndex = -1;
+    bool detachedEditable = false;
     bool editing = false;
     int editingSlide = -1;
     bool blackedOut = false;
@@ -87,8 +92,10 @@ std::wstring wide(const std::string& text) {
 }
 
 std::wstring liveText() {
-    if (show.blackedOut || show.liveSlide < 0) return {};
-    return wide(show.presentation.slides[show.liveSlide].text);
+    if (show.blackedOut) return {};
+    const auto& p = show.detachedLive ? *show.detachedLive : show.presentation;
+    const int i = show.detachedLive ? show.detachedIndex : show.liveSlide;
+    return cs_valid_slide(p.slides.size(), i) ? wide(p.slides[i].text) : std::wstring{};
 }
 
 void updatePlayback() {
@@ -112,6 +119,7 @@ void cue(int index) {
     if (show.editing) return;
     const auto selected = cs_first_enabled_slide(show.presentation.slides.size(), index, 1, nullptr, nullptr);
     if (selected < 0) return;
+    show.detachedLive.reset();
     show.liveSlide = static_cast<int>(selected);
     updatePlayback();
 }
@@ -127,6 +135,7 @@ void refreshSlideList() {
 }
 
 void installPresentation(Presentation loaded, bool canSave) {
+    show.detachedLive.reset();
     ++show.presentationRevision;
     show.canSave = canSave;
     show.savedTextPresentation = nullptr;
@@ -535,10 +544,10 @@ HBITMAP cachedSlideImage(const std::filesystem::path& path) {
 
 // Direct2D/DirectWrite backend: styled text and basic shapes.
 // Unsupported content or device failures fall back to the existing renderer.
-bool paintDirectText(HDC dc, const RECT& bounds, int index) {
+bool paintDirectText(HDC dc, const RECT& bounds, int index, const Presentation& presentation = show.presentation, const std::filesystem::path& assets = show.assetDirectory, bool editable = show.canSave) {
     using Microsoft::WRL::ComPtr;
-    if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index)) return false;
-    const auto& elements=show.presentation.slides[index].elements;
+    if (editable || !cs_valid_slide(presentation.slides.size(), index)) return false;
+    const auto& elements=presentation.slides[index].elements;
     if (elements.empty()) return false;
     for (const auto& e:elements) {
         if (e.box.w<=0 || e.box.h<=0) return false;
@@ -547,7 +556,7 @@ bool paintDirectText(HDC dc, const RECT& bounds, int index) {
         } else if (e.kind==ElementKind::Shape) {
             if (e.shape!="rectangle" && e.shape!="ellipse" && e.shape!="line") return false;
         } else if (e.kind==ElementKind::Image) {
-            if (e.imagePath.empty() || show.assetDirectory.empty()) return false;
+            if (e.imagePath.empty() || assets.empty()) return false;
         } else return false;
     }
     const float scale=static_cast<float>(std::min(bounds.right/1920.0,bounds.bottom/1080.0));
@@ -573,7 +582,7 @@ bool paintDirectText(HDC dc, const RECT& bounds, int index) {
             try {
                 const auto relative=std::filesystem::u8path(e.imagePath);
                 if (relative.has_root_path()) continue;
-                const auto root=std::filesystem::canonical(show.assetDirectory);
+                const auto root=std::filesystem::canonical(assets);
                 const auto file=std::filesystem::canonical(root/relative);
                 const auto inside=file.lexically_relative(root);
                 if (inside.empty() || inside.has_root_path() || *inside.begin()==L".." ||
@@ -660,9 +669,9 @@ bool paintDirectText(HDC dc, const RECT& bounds, int index) {
     return ok && SUCCEEDED(result);
 }
 
-bool paintPositionedSlide(HDC dc, const RECT& bounds, int index) {
-    if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index)) return false;
-    const auto& slide = show.presentation.slides[index];
+bool paintPositionedSlide(HDC dc, const RECT& bounds, int index, const Presentation& presentation = show.presentation, const std::filesystem::path& assets = show.assetDirectory, bool editable = show.canSave) {
+    if (editable || !cs_valid_slide(presentation.slides.size(), index)) return false;
+    const auto& slide = presentation.slides[index];
     if (slide.elements.empty()) return false;
     // Until media, alpha and transforms are supported, retain the legacy path
     // for slides that require them instead of silently dropping their text.
@@ -675,7 +684,7 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds, int index) {
             if ((e.fill && e.fill->a != 1) || (e.stroke && e.stroke->a != 1)) return false;
             if (e.shape != "rectangle" && e.shape != "ellipse" && e.shape != "triangle" && e.shape != "line") return false;
         } else if (e.kind == ElementKind::Image) {
-            if (e.imagePath.empty() || show.assetDirectory.empty()) return false;
+            if (e.imagePath.empty() || assets.empty()) return false;
         } else return false;
     }
     const double scale = std::min(bounds.right / 1920.0, bounds.bottom / 1080.0);
@@ -693,7 +702,7 @@ bool paintPositionedSlide(HDC dc, const RECT& bounds, int index) {
             try {
                 const auto relative = std::filesystem::u8path(e.imagePath);
                 if (relative.has_root_path()) continue;
-                const auto root = std::filesystem::canonical(show.assetDirectory);
+                const auto root = std::filesystem::canonical(assets);
                 const auto file = std::filesystem::canonical(root / relative);
                 auto inside = file.lexically_relative(root);
                 if (inside.empty() || inside.has_root_path() || *inside.begin() == L"..") continue;
@@ -786,9 +795,13 @@ void paintOutput(HWND window) {
     RECT bounds{};
     GetClientRect(window, &bounds);
     FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    if (!show.blackedOut && paintDirectText(dc, bounds, show.liveSlide)) { EndPaint(window, &paint); return; }
+    const auto& live = show.detachedLive ? *show.detachedLive : show.presentation;
+    const auto& assets = show.detachedLive ? show.detachedAssets : show.assetDirectory;
+    const int index = show.detachedLive ? show.detachedIndex : show.liveSlide;
+    const bool editable = show.detachedLive ? show.detachedEditable : show.canSave;
+    if (!show.blackedOut && paintDirectText(dc, bounds, index, live, assets, editable)) { EndPaint(window, &paint); return; }
     FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    if (!show.blackedOut && paintPositionedSlide(dc, bounds, show.liveSlide)) { EndPaint(window, &paint); return; }
+    if (!show.blackedOut && paintPositionedSlide(dc, bounds, index, live, assets, editable)) { EndPaint(window, &paint); return; }
     const auto words = liveText();
     if (!words.empty()) {
         SetBkMode(dc, TRANSPARENT);
