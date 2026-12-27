@@ -11,6 +11,9 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPixmap>
+#include <QIcon>
+#include <QListView>
 #include <QPainterPath>
 #include <QImageReader>
 #include <QFileInfo>
@@ -99,6 +102,13 @@ int main(int argc,char** argv){
     controls->addWidget(open); controls->addWidget(displays);
     controls->addWidget(output); controls->addWidget(blackout);
     auto* slides=new QListWidget;
+    slides->setViewMode(QListView::IconMode);
+    slides->setResizeMode(QListView::Adjust);
+    slides->setMovement(QListView::Static);
+    slides->setIconSize(QSize(240,135));
+    slides->setGridSize(QSize(260,175));
+    slides->setWordWrap(true);
+    slides->setUniformItemSizes(true);
     layout->addWidget(slides);
     Projection projection;
     projection.setWindowTitle("Audience output");
@@ -128,7 +138,19 @@ int main(int argc,char** argv){
             presentation=std::move(loaded);
             projection.assetRoot=QFileInfo(path).absoluteDir().canonicalPath();
             slides->clear();
-            for(const auto& slide:presentation.slides) slides->addItem(QString::fromStdString(slide.label+" — "+slide.text));
+            Projection thumbnail;
+            thumbnail.resize(240,135);
+            thumbnail.assetRoot=projection.assetRoot;
+            for(const auto& slide:presentation.slides) {
+                thumbnail.slide=slide;
+                thumbnail.words=QString::fromStdString(slide.text);
+                QPixmap frame(thumbnail.size());
+                frame.fill(Qt::black);
+                thumbnail.render(&frame);
+                auto* item=new QListWidgetItem(QIcon(frame),QString::fromStdString(slide.label));
+                item->setToolTip(QString::fromStdString(slide.text));
+                slides->addItem(item);
+            }
             slides->setCurrentRow(presentation.slides.empty()?-1:0);
             refresh();
         }catch(const std::exception& e){QMessageBox::warning(&window,"Cannot open presentation",QString::fromUtf8(e.what()));}
