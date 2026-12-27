@@ -131,6 +131,19 @@ public:
                 }
                 return;
             }
+            if (GetKeyState(VK_CONTROL) & 0x8000) {
+                if (key.Key() == VirtualKey::Enter) {
+                    takeSlide(pendingSlide); key.Handled(true); return;
+                }
+                if (key.Key() == VirtualKey::B) {
+                    if (blackout.IsEnabled()) {show.blackedOut=!show.blackedOut;updatePlayback();}
+                    key.Handled(true); return;
+                }
+                if (key.Key() == VirtualKey::Right || key.Key() == VirtualKey::Left) {
+                    takeSlide(show.liveSlide+(key.Key()==VirtualKey::Right?1:-1));
+                    key.Handled(true); return;
+                }
+            }
             if (key.Key() == VirtualKey::V && (GetKeyState(VK_CONTROL) & 0x8000)) {
                 pasteSlides();
                 refresh();
