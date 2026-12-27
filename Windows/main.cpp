@@ -550,16 +550,18 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
     }
     const float scale=static_cast<float>(std::min(bounds.right/1920.0,bounds.bottom/1080.0));
     if (scale<=0) return false;
-    ComPtr<ID2D1Factory> factory;
-    ComPtr<IDWriteFactory> writer;
-    ComPtr<ID2D1DCRenderTarget> target;
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf())) ||
-        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+    // Projection painting is serialized on the UI thread.
+    static ComPtr<ID2D1Factory> factory;
+    static ComPtr<IDWriteFactory> writer;
+    static ComPtr<ID2D1DCRenderTarget> target;
+    if (!factory && FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()))) return false;
+    if (!writer && FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
             reinterpret_cast<IUnknown**>(writer.GetAddressOf())))) return false;
     auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
-    if (FAILED(factory->CreateDCRenderTarget(&props,target.GetAddressOf())) ||
-        FAILED(target->BindDC(dc,&bounds))) return false;
+    if (!target && FAILED(factory->CreateDCRenderTarget(&props,target.GetAddressOf()))) return false;
+    if (FAILED(target->BindDC(dc,&bounds))) { target.Reset(); return false; }
+    target->SetTransform(D2D1::Matrix3x2F::Identity());
     const float ox=(bounds.right-1920*scale)/2, oy=(bounds.bottom-1080*scale)/2;
     target->BeginDraw();
     target->Clear(D2D1::ColorF(D2D1::ColorF::Black));
@@ -652,6 +654,7 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
         target->DrawTextLayout(D2D1::Point2F(x,y),layout.Get(),brush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     const HRESULT result=target->EndDraw();
+    if (FAILED(result)) target.Reset();
     return ok && SUCCEEDED(result);
 }
 
