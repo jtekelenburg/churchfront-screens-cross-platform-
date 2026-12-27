@@ -25,6 +25,8 @@
 #include <QPointer>
 #include <fstream>
 #include "presentation.hpp"
+#include "service_playlist.hpp"
+#include <QSaveFile>
 
 class Projection : public QWidget {
 public:
@@ -121,10 +123,19 @@ int main(int argc,char** argv){
         slides->setGridSize(QSize(w+20,w*9/16+40));
     });
     auto* navigation=new QHBoxLayout;
+    auto* serviceList=new QListWidget;
+    serviceList->setDragDropMode(QAbstractItemView::InternalMove);
+    auto* addEntry=new QPushButton("Add presentations");
+    auto* removeEntry=new QPushButton("Remove");
+    auto* saveService=new QPushButton("Save service");
+    auto* loadService=new QPushButton("Open service");
     auto* sections=new QListWidget;
     sections->setMaximumWidth(220);
     sections->setToolTip("Jump to a presentation section");
     auto* sectionColumn=new QVBoxLayout;
+    sectionColumn->addWidget(new QLabel("Service playlist"));
+    sectionColumn->addWidget(serviceList);
+    for(auto* b:{addEntry,removeEntry,saveService,loadService})sectionColumn->addWidget(b);
     sectionColumn->addWidget(new QLabel("Service sections"));
     sectionColumn->addWidget(sections);
     navigation->addLayout(sectionColumn);
@@ -149,6 +160,8 @@ int main(int argc,char** argv){
     monitors->addLayout(previewColumn); monitors->addLayout(liveColumn);
     auto* goLive=new QPushButton("Go Live"); controls->addWidget(goLive);
     int liveIndex=-1;
+    service::LiveSnapshot snapshot;
+    QString previewRoot;
     Projection projection;
     projection.setWindowTitle("Audience output");
     Presentation presentation;
@@ -162,7 +175,7 @@ int main(int argc,char** argv){
     QObject::connect(&app,&QGuiApplication::screenRemoved,&window,[&](QScreen*){refreshScreens();});
     auto refresh=[&](){
         auto assign=[&](Projection& panel,int i,bool blank){
-            panel.assetRoot=projection.assetRoot;
+            panel.assetRoot=previewRoot;
             panel.slide.reset(); panel.words.clear();
             if(!blank && i>=0 && size_t(i)<presentation.slides.size()){
                 panel.slide=presentation.slides[i];
@@ -171,8 +184,12 @@ int main(int argc,char** argv){
             panel.update();
         };
         assign(*preview,slides->currentRow(),false);
-        assign(projection,liveIndex,blackout->isChecked());
-        assign(*liveMonitor,liveIndex,blackout->isChecked());
+        for(auto* panel:{&projection,liveMonitor}){
+            panel->assetRoot=QString::fromStdString(snapshot.assetRoot.u8string());
+            panel->slide=blackout->isChecked()?std::optional<Slide>{}:snapshot.slide;
+            panel->words=panel->slide?QString::fromStdString(panel->slide->text):QString{};
+            panel->update();
+        }
         for(int j=0;j<slides->count();++j){
             auto* item=slides->item(j);
             item->setBackground(j==liveIndex?QBrush(QColor(20,100,65)):QBrush());
@@ -182,24 +199,23 @@ int main(int argc,char** argv){
     };
     QObject::connect(goLive,&QPushButton::clicked,&window,[&](){
         const int selected=slides->currentRow();
-        if(selected>=0 && size_t(selected)<presentation.slides.size()){liveIndex=selected;refresh();}
+        if(selected>=0 && size_t(selected)<presentation.slides.size()){liveIndex=selected;snapshot.take(presentation,selected,std::filesystem::u8path(previewRoot.toStdString()));refresh();}
     });
-    QObject::connect(open,&QPushButton::clicked,&window,[&](){
-        auto path=QFileDialog::getOpenFileName(&window,"Open presentation",{},"JSON (*.json)");
+    auto openPath=[&](const QString& path){
         if(path.isEmpty()) return;
         try{
             std::ifstream stream(path.toStdString());
             auto loaded=readPresentation(stream);
             liveIndex=-1;
             presentation=std::move(loaded);
-            projection.assetRoot=QFileInfo(path).absoluteDir().canonicalPath();
+            previewRoot=QFileInfo(path).absoluteDir().canonicalPath();
             slides->clear();
             sections->clear();
             QString lastSection;
             int slideIndex=0;
             Projection thumbnail;
             thumbnail.resize(240,135);
-            thumbnail.assetRoot=projection.assetRoot;
+            thumbnail.assetRoot=previewRoot;
             for(const auto& slide:presentation.slides) {
                 auto section=QString::fromStdString(slide.section);
                 if(section.isEmpty())section=QStringLiteral("Untitled section");
@@ -222,6 +238,35 @@ int main(int argc,char** argv){
             slides->setCurrentRow(presentation.slides.empty()?-1:0);
             refresh();
         }catch(const std::exception& e){QMessageBox::warning(&window,"Cannot open presentation",QString::fromUtf8(e.what()));}
+    };
+    QObject::connect(open,&QPushButton::clicked,&window,[&](){openPath(QFileDialog::getOpenFileName(&window,"Open presentation",{},"JSON (*.json)"));});
+    auto appendEntry=[&](const QString& title,const QString& path){
+        auto* item=new QListWidgetItem(title);item->setData(Qt::UserRole,path);serviceList->addItem(item);
+    };
+    QObject::connect(addEntry,&QPushButton::clicked,&window,[&](){
+        for(const auto& path:QFileDialog::getOpenFileNames(&window,"Add presentations",{},"JSON (*.json)"))appendEntry(QFileInfo(path).completeBaseName(),path);
+    });
+    QObject::connect(removeEntry,&QPushButton::clicked,&window,[&](){if(serviceList->currentRow()>=0)delete serviceList->takeItem(serviceList->currentRow());});
+    QObject::connect(serviceList,&QListWidget::itemClicked,&window,[&](QListWidgetItem* item){openPath(item->data(Qt::UserRole).toString());});
+    QObject::connect(saveService,&QPushButton::clicked,&window,[&](){
+        auto path=QFileDialog::getSaveFileName(&window,"Save service",{},"Service (*.service.json)");
+        if(path.isEmpty())return;
+        try{
+            service::Playlist list;list.name=QFileInfo(path).completeBaseName().toStdString();
+            for(int i=0;i<serviceList->count();++i){auto* item=serviceList->item(i);list.add({item->text().toStdString(),std::filesystem::u8path(QDir(QFileInfo(path).absolutePath()).relativeFilePath(item->data(Qt::UserRole).toString()).toStdString())});}
+            QSaveFile file(path);auto bytes=QByteArray::fromStdString(service::encode(list).dump(2));
+            if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit())throw std::runtime_error("Cannot save service");
+        }catch(const std::exception& e){QMessageBox::warning(&window,"Save service",QString::fromUtf8(e.what()));}
+    });
+    QObject::connect(loadService,&QPushButton::clicked,&window,[&](){
+        auto path=QFileDialog::getOpenFileName(&window,"Open service",{},"Service (*.service.json)");
+        if(path.isEmpty())return;
+        try{
+            std::ifstream file(std::filesystem::u8path(path.toStdString()));
+            auto list=service::decode(nlohmann::json::parse(file));
+            serviceList->clear();
+            for(const auto& e:list.entries)appendEntry(QString::fromStdString(e.title),QDir(QFileInfo(path).absolutePath()).absoluteFilePath(QString::fromStdString(e.file.u8string())));
+        }catch(const std::exception& e){QMessageBox::warning(&window,"Open service",QString::fromUtf8(e.what()));}
     });
     QObject::connect(slides,&QListWidget::currentRowChanged,&window,[&](int){refresh();});
     QObject::connect(blackout,&QPushButton::toggled,&window,[&](bool){refresh();});
@@ -242,8 +287,8 @@ int main(int argc,char** argv){
     };
     shortcut(QKeySequence(Qt::CTRL | Qt::Key_Return),[&](){if(goLive->isEnabled())goLive->click();});
     shortcut(QKeySequence(Qt::CTRL | Qt::Key_B),[&](){blackout->click();});
-    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Right),[&](){if(liveIndex+1<int(presentation.slides.size())){++liveIndex;slides->setCurrentRow(liveIndex);refresh();}});
-    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Left),[&](){if(liveIndex>0){--liveIndex;slides->setCurrentRow(liveIndex);refresh();}});
+    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Right),[&](){if(liveIndex+1<int(presentation.slides.size())){slides->setCurrentRow(liveIndex+1);goLive->click();}});
+    shortcut(QKeySequence(Qt::CTRL | Qt::Key_Left),[&](){if(liveIndex>0){slides->setCurrentRow(liveIndex-1);goLive->click();}});
     goLive->setToolTip("Go Live (Ctrl+Enter)");
     blackout->setToolTip("Blackout / restore (Ctrl+B)");
     refresh();
