@@ -36,13 +36,11 @@ std::wstring controlText(HWND window) {
     return text;
 }
 
-xaml::Media::Imaging::WriteableBitmap renderSlidePreview(int index) {
+xaml::Media::Imaging::WriteableBitmap renderSlidePreview(int index, int width = 640, int height = 360) {
     if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index) ||
         show.presentation.slides[index].elements.empty()) return nullptr;
 
-    constexpr int width = 640;
-    constexpr int height = 360;
-    constexpr RECT bounds{0, 0, width, height};
+    const RECT bounds{0, 0, width, height};
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = width;
@@ -253,7 +251,7 @@ public:
         }
         if (pendingSlide == show.liveSlide) pendingSlide = -1;
         const auto index = previewIndex();
-        syncItems(slides, show.slides, LB_GETCOUNT, LB_GETTEXTLEN, LB_GETTEXT, index);
+        syncSlideCards(index);
         syncItems(displays, show.displays, CB_GETCOUNT, CB_GETLBTEXTLEN, CB_GETLBTEXT,
             static_cast<int>(SendMessageW(show.displays, CB_GETCURSEL, 0, 0)));
 
@@ -312,6 +310,47 @@ public:
     }
 
 private:
+    void syncSlideCards(int selection) {
+        auto items=slides.Items();
+        if (thumbnailRevision != show.presentationRevision || items.Size()!=show.presentation.slides.size()) {
+            items.Clear();
+            for (size_t i=0;i<show.presentation.slides.size();++i) {
+                const auto& slide=show.presentation.slides[i];
+                controls::StackPanel card;
+                card.Width(156);
+                card.Spacing(4);
+                controls::Border frame;
+                frame.Height(88);
+                frame.Background(brush(0,0,0));
+                auto bitmap=renderSlidePreview(static_cast<int>(i),240,135);
+                if (bitmap) {
+                    controls::Image image;
+                    image.Source(bitmap);
+                    image.Stretch(xaml::Media::Stretch::Uniform);
+                    frame.Child(image);
+                } else {
+                    controls::TextBlock words;
+                    words.Text(winrt::hstring(wide(slide.text)));
+                    words.FontSize(12);
+                    words.Foreground(brush(255,255,255));
+                    words.TextWrapping(xaml::TextWrapping::Wrap);
+                    words.TextAlignment(xaml::TextAlignment::Center);
+                    words.VerticalAlignment(xaml::VerticalAlignment::Center);
+                    words.MaxLines(4);
+                    frame.Child(words);
+                }
+                card.Children().Append(frame);
+                controls::TextBlock label;
+                label.Text(winrt::hstring(std::to_wstring(i+1)+L". "+wide(slide.label)));
+                label.TextTrimming(xaml::TextTrimming::CharacterEllipsis);
+                card.Children().Append(label);
+                items.Append(card);
+            }
+            thumbnailRevision=show.presentationRevision;
+        }
+        slides.SelectedIndex(selection);
+    }
+    size_t thumbnailRevision=static_cast<size_t>(-1);
     int previewIndex() const {
         return pendingSlide >= 0 ? pendingSlide : show.liveSlide;
     }
@@ -510,7 +549,7 @@ private:
         place(slideHeader, slideCount, 0, 1);
         place(sidebar, slideHeader, 0);
 
-        slides = controls::ListView{};
+        slides = controls::GridView{};
         slides.Background(brush(13, 22, 36));
         place(sidebar, slides, 1);
 
@@ -651,7 +690,7 @@ private:
     controls::Button open{nullptr}, paste{nullptr}, save{nullptr}, output{nullptr}, previous{nullptr}, next{nullptr};
     controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr}, remove{nullptr};
     controls::Button add{nullptr}, moveUp{nullptr}, moveDown{nullptr};
-    controls::ListView slides{nullptr};
+    controls::GridView slides{nullptr};
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
     controls::TextBlock slideCount{nullptr}, emptyHint{nullptr}, outputStatus{nullptr};
