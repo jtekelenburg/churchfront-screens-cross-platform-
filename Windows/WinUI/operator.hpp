@@ -308,6 +308,7 @@ public:
         outputStatus.Foreground(show.outputWindow ? brush(62, 226, 173) : brush(145, 161, 185));
         displays.IsEnabled(!show.outputWindow);
         slides.IsEnabled(!show.editing);
+        sections.IsEnabled(!show.editing);
         goLive.IsEnabled(!show.editing && pendingSlide >= 0);
         edit.IsEnabled(show.canSave && index >= 0);
         add.IsEnabled(!show.editing && (show.canSave || show.presentation.slides.empty()));
@@ -333,8 +334,16 @@ private:
         auto items=slides.Items();
         if (thumbnailRevision != show.presentationRevision || items.Size()!=show.presentation.slides.size()) {
             items.Clear();
+            sections.Items().Clear();
+            sectionStarts.clear();
+            std::string lastSection;
             for (size_t i=0;i<show.presentation.slides.size();++i) {
                 const auto& slide=show.presentation.slides[i];
+                if(i==0 || slide.section!=lastSection){
+                    sectionStarts.push_back(static_cast<int>(i));
+                    sections.Items().Append(winrt::box_value(winrt::hstring(wide(slide.section.empty()?"Untitled section":slide.section))));
+                    lastSection=slide.section;
+                }
                 controls::StackPanel card;
                 card.Width(thumbnailWidth);
                 card.Spacing(4);
@@ -375,7 +384,11 @@ private:
             card.Background(live?brush(20,100,65):brush(13,22,36));
         }
         slides.SelectedIndex(selection);
+        int section=-1;
+        for(size_t i=0;i<sectionStarts.size();++i) if(sectionStarts[i]<=selection) section=static_cast<int>(i);
+        sections.SelectedIndex(section);
     }
+    std::vector<int> sectionStarts;
     double thumbnailWidth=156;
     size_t thumbnailRevision=static_cast<size_t>(-1);
     int previewIndex() const {
@@ -593,7 +606,24 @@ private:
             }
         });
         place(slideGrid,zoom,0);
-        place(slideGrid,slides,1);
+        controls::Grid sectionGrid;
+        sectionGrid.ColumnSpacing(6);
+        column(sectionGrid,1,GridUnitType::Star);
+        column(sectionGrid,2,GridUnitType::Star);
+        sections=controls::ListView{};
+        sections.Header(winrt::box_value(L"Service sections"));
+        sections.SelectionChanged([this](auto&&,auto&&){
+            if(refreshing) return;
+            int i=sections.SelectedIndex();
+            if(i>=0 && static_cast<size_t>(i)<sectionStarts.size()){
+                pendingSlide=sectionStarts[i];
+                refresh();
+                slides.ScrollIntoView(slides.Items().GetAt(sectionStarts[i]));
+            }
+        });
+        place(sectionGrid,sections,0);
+        place(sectionGrid,slides,0,1);
+        place(slideGrid,sectionGrid,1);
         place(sidebar,slideGrid,1);
 
         controls::Grid slideActions;
@@ -757,6 +787,7 @@ private:
     controls::Button blackout{nullptr}, edit{nullptr}, cancel{nullptr}, goLive{nullptr}, duplicate{nullptr}, remove{nullptr};
     controls::Button add{nullptr}, moveUp{nullptr}, moveDown{nullptr};
     controls::GridView slides{nullptr};
+    controls::ListView sections{nullptr};
     controls::ComboBox displays{nullptr};
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
     controls::TextBlock slideCount{nullptr}, emptyHint{nullptr}, outputStatus{nullptr};
