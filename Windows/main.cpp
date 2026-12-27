@@ -170,6 +170,28 @@ void loadPresentation(const std::filesystem::path& path) {
     installPresentation(std::move(loaded), true);
 }
 
+// Service navigation preserves the currently projected presentation until the next cue.
+void loadServicePresentation(const std::filesystem::path& path) {
+    auto snapshot = show.detachedLive;
+    auto assets = show.detachedAssets;
+    int index = show.detachedIndex;
+    bool editable = show.detachedEditable;
+    const bool blackout = show.blackedOut;
+    if (!snapshot && cs_valid_slide(show.presentation.slides.size(), show.liveSlide)) {
+        snapshot = show.presentation;
+        assets = show.assetDirectory;
+        index = show.liveSlide;
+        editable = show.canSave;
+    }
+    loadPresentation(path);
+    show.detachedLive = std::move(snapshot);
+    show.detachedAssets = std::move(assets);
+    show.detachedIndex = index;
+    show.detachedEditable = editable;
+    show.blackedOut = blackout;
+    updatePlayback();
+}
+
 std::string utf8(std::wstring_view words) {
     if (words.empty()) return {};
     if (words.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
