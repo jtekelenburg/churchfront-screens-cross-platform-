@@ -544,6 +544,8 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
             if (!e.style || e.fill || e.stroke || e.style->tracking!=0) return false;
         } else if (e.kind==ElementKind::Shape) {
             if (e.shape!="rectangle" && e.shape!="ellipse" && e.shape!="line") return false;
+        } else if (e.kind==ElementKind::Image) {
+            if (e.imagePath.empty() || show.assetDirectory.empty()) return false;
         } else return false;
     }
     const float scale=static_cast<float>(std::min(bounds.right/1920.0,bounds.bottom/1080.0));
@@ -563,6 +565,34 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
     target->Clear(D2D1::ColorF(D2D1::ColorF::Black));
     bool ok=true;
     for (const auto& e:elements) {
+        if (e.kind==ElementKind::Image) {
+            try {
+                const auto relative=std::filesystem::u8path(e.imagePath);
+                if (relative.has_root_path()) continue;
+                const auto root=std::filesystem::canonical(show.assetDirectory);
+                const auto file=std::filesystem::canonical(root/relative);
+                const auto inside=file.lexically_relative(root);
+                if (inside.empty() || inside.has_root_path() || *inside.begin()==L".." ||
+                    !std::filesystem::is_regular_file(file) || std::filesystem::file_size(file)>64*1024*1024) continue;
+                auto bitmap=cachedSlideImage(file);
+                BITMAP info{};
+                if (!bitmap || !GetObjectW(bitmap,sizeof(info),&info) || !info.bmBits ||
+                    info.bmWidth<=0 || info.bmHeight<=0 || info.bmBitsPixel!=32) continue;
+                ComPtr<ID2D1Bitmap> image;
+                auto properties=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                    D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+                if (FAILED(target->CreateBitmap(D2D1::SizeU(info.bmWidth,info.bmHeight),info.bmBits,
+                    info.bmWidthBytes,&properties,image.GetAddressOf()))) {ok=false;break;}
+                const float x=ox+static_cast<float>(e.box.x)*scale,y=oy+static_cast<float>(e.box.y)*scale;
+                const float w=static_cast<float>(e.box.w)*scale,h=static_cast<float>(e.box.h)*scale;
+                const float fit=std::min(w/info.bmWidth,h/info.bmHeight);
+                const float iw=info.bmWidth*fit,ih=info.bmHeight*fit;
+                target->SetTransform(D2D1::Matrix3x2F::Rotation(static_cast<float>(e.rotation),D2D1::Point2F(x+w/2,y+h/2)));
+                target->DrawBitmap(image.Get(),D2D1::RectF(x+(w-iw)/2,y+(h-ih)/2,x+(w+iw)/2,y+(h+ih)/2),
+                    static_cast<float>(e.opacity),D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            } catch (const std::exception&) { /* Missing local asset. */ }
+            continue;
+        }
         if (e.kind==ElementKind::Shape) {
             const float x=ox+static_cast<float>(e.box.x)*scale,y=oy+static_cast<float>(e.box.y)*scale;
             const float w=static_cast<float>(e.box.w)*scale,h=static_cast<float>(e.box.h)*scale;
