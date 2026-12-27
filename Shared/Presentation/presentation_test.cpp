@@ -1,5 +1,6 @@
 #include "presentation.hpp"
 #include "edge_blend.hpp"
+#include "service_playlist.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -12,6 +13,36 @@ void check(bool condition, const char* description) {
 }
 
 int main() {
+    service::Playlist playlist;
+    playlist.name="Sunday";
+    playlist.add({"Welcome","welcome.json"});
+    playlist.add({"Worship","songs/worship.json"});
+    playlist.add({"Message","message.json"});
+    playlist.move(2,0);
+    check(playlist.entries.front().title=="Message","Service reorder backward");
+    playlist.move(0,2);
+    check(playlist.entries.back().title=="Message","Service reorder forward");
+    playlist.remove(0);
+    auto restored=service::decode(nlohmann::json::parse(service::encode(playlist).dump()));
+    check(restored.name=="Sunday" && restored.entries.size()==2 &&
+          restored.entries.front().file==std::filesystem::path("songs/worship.json"),"Service JSON round trip");
+    bool badVersion=false;
+    auto invalid=service::encode(playlist); invalid["version"]=99;
+    try{service::decode(invalid);}catch(const std::invalid_argument&){badVersion=true;}
+    check(badVersion,"Unknown service version must be rejected");
+    bool badIndex=false;
+    try{playlist.move(0,99);}catch(const std::out_of_range&){badIndex=true;}
+    check(badIndex,"Invalid service move must be rejected");
+    Presentation originalLive;
+    originalLive.slides.push_back({"Verse","One","Original"});
+    service::LiveSnapshot snapshot;
+    snapshot.take(originalLive,0,"assets");
+    originalLive.slides.clear();
+    check(snapshot.slide && snapshot.slide->text=="Original" &&
+          snapshot.assetRoot==std::filesystem::path("assets"),"Live snapshot survives presentation switch");
+    snapshot.clear();
+    check(!snapshot.slide && snapshot.assetRoot.empty(),"Clear live snapshot");
+
     const auto projectors = edge_blend::horizontal(3,1920,1080,192);
     check(projectors.size()==3 && projectors.back().x+projectors.back().width==5376,
           "Three projector canvas should account for both overlaps.");
