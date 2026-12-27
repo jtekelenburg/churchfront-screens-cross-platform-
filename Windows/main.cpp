@@ -530,7 +530,7 @@ HBITMAP cachedSlideImage(const std::filesystem::path& path) {
     return bitmap;
 }
 
-// First Direct2D/DirectWrite backend: styled text-only slides.
+// Direct2D/DirectWrite backend: styled text and basic shapes.
 // Unsupported content or device failures fall back to the existing renderer.
 bool paintDirectText(HDC dc, const RECT& bounds) {
     using Microsoft::WRL::ComPtr;
@@ -538,9 +538,14 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
         static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
     const auto& elements=show.presentation.slides[show.liveSlide].elements;
     if (elements.empty()) return false;
-    for (const auto& e:elements)
-        if (e.kind!=ElementKind::Text || !e.style || e.fill || e.stroke ||
-            e.box.w<=0 || e.box.h<=0 || e.style->tracking!=0) return false;
+    for (const auto& e:elements) {
+        if (e.box.w<=0 || e.box.h<=0) return false;
+        if (e.kind==ElementKind::Text) {
+            if (!e.style || e.fill || e.stroke || e.style->tracking!=0) return false;
+        } else if (e.kind==ElementKind::Shape) {
+            if (e.shape!="rectangle" && e.shape!="ellipse" && e.shape!="line") return false;
+        } else return false;
+    }
     const float scale=static_cast<float>(std::min(bounds.right/1920.0,bounds.bottom/1080.0));
     if (scale<=0) return false;
     ComPtr<ID2D1Factory> factory;
@@ -558,6 +563,33 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
     target->Clear(D2D1::ColorF(D2D1::ColorF::Black));
     bool ok=true;
     for (const auto& e:elements) {
+        if (e.kind==ElementKind::Shape) {
+            const float x=ox+static_cast<float>(e.box.x)*scale,y=oy+static_cast<float>(e.box.y)*scale;
+            const float w=static_cast<float>(e.box.w)*scale,h=static_cast<float>(e.box.h)*scale;
+            const auto rect=D2D1::RectF(x,y,x+w,y+h);
+            target->SetTransform(D2D1::Matrix3x2F::Rotation(static_cast<float>(e.rotation),D2D1::Point2F(x+w/2,y+h/2)));
+            auto makeBrush=[&](const ElementColor& c, ID2D1SolidColorBrush** out) {
+                return target->CreateSolidColorBrush(D2D1::ColorF(static_cast<float>(c.r),static_cast<float>(c.g),
+                    static_cast<float>(c.b),static_cast<float>(c.a*e.opacity)),out);
+            };
+            ComPtr<ID2D1SolidColorBrush> fill,stroke;
+            if ((e.fill && FAILED(makeBrush(*e.fill,fill.GetAddressOf()))) ||
+                (e.stroke && FAILED(makeBrush(*e.stroke,stroke.GetAddressOf())))) {ok=false;break;}
+            const float sw=static_cast<float>(e.strokeWidth)*scale;
+            const float radius=std::min(static_cast<float>(e.cornerRadius)*scale,std::min(w,h)/2);
+            if (e.shape=="ellipse") {
+                auto ellipse=D2D1::Ellipse(D2D1::Point2F(x+w/2,y+h/2),w/2,h/2);
+                if (fill) target->FillEllipse(ellipse,fill.Get());
+                if (stroke && sw>0) target->DrawEllipse(ellipse,stroke.Get(),sw);
+            } else if (e.shape=="line") {
+                if (stroke && sw>0) target->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(x+w,y+h),stroke.Get(),sw);
+            } else {
+                auto rounded=D2D1::RoundedRect(rect,radius,radius);
+                if (fill) target->FillRoundedRectangle(rounded,fill.Get());
+                if (stroke && sw>0) target->DrawRoundedRectangle(rounded,stroke.Get(),sw);
+            }
+            continue;
+        }
         const auto& st=*e.style;
         auto words=wide(e.text), font=wide(st.font);
         if (st.uppercase && !words.empty()) CharUpperBuffW(words.data(),static_cast<DWORD>(words.size()));
