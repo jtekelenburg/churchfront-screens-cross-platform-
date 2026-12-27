@@ -36,9 +36,9 @@ std::wstring controlText(HWND window) {
     return text;
 }
 
-xaml::Media::Imaging::WriteableBitmap renderSlidePreview(int index, int width = 640, int height = 360) {
-    if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index) ||
-        show.presentation.slides[index].elements.empty()) return nullptr;
+xaml::Media::Imaging::WriteableBitmap renderSlidePreview(int index, int width = 640, int height = 360, const Presentation& presentation = show.presentation, const std::filesystem::path& assets = show.assetDirectory, bool editable = show.canSave) {
+    if (editable || !cs_valid_slide(presentation.slides.size(), index) ||
+        presentation.slides[index].elements.empty()) return nullptr;
 
     const RECT bounds{0, 0, width, height};
     BITMAPINFO info{};
@@ -54,10 +54,10 @@ xaml::Media::Imaging::WriteableBitmap renderSlidePreview(int index, int width = 
     if (bitmap && dc) {
         const auto previous = SelectObject(dc, bitmap);
         FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        bool rendered = paintDirectText(dc, bounds, index);
+        bool rendered = paintDirectText(dc, bounds, index, presentation, assets, editable);
         if (!rendered) {
             FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-            rendered = paintPositionedSlide(dc, bounds, index);
+            rendered = paintPositionedSlide(dc, bounds, index, presentation, assets, editable);
         }
         if (rendered) {
             GdiFlush();
@@ -320,12 +320,14 @@ public:
         cancel.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         draft.Visibility(show.editing ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         monitorGrid.Visibility(show.editing ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
-        auto liveBitmap=show.blackedOut ? xaml::Media::Imaging::WriteableBitmap{nullptr} : renderSlidePreview(show.liveSlide);
+        const int liveIndex = show.detachedLive ? show.detachedIndex : show.liveSlide;
+        auto liveBitmap=show.blackedOut ? xaml::Media::Imaging::WriteableBitmap{nullptr} :
+            show.detachedLive ? renderSlidePreview(liveIndex,640,360,*show.detachedLive,show.detachedAssets,show.detachedEditable) : renderSlidePreview(liveIndex);
         liveImage.Source(liveBitmap);
         liveImage.Visibility(liveBitmap ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
         liveWords.Text(winrt::hstring(show.blackedOut ? std::wstring{} : liveText()));
         liveWords.Visibility(liveBitmap ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
-        liveCaption.Text(winrt::hstring(show.blackedOut ? L"Live — blackout" : show.liveSlide<0 ? L"Live — no slide" : L"Live — slide "+std::to_wstring(show.liveSlide+1)));
+        liveCaption.Text(winrt::hstring(show.blackedOut ? L"Live — blackout" : liveIndex<0 ? L"Live — no slide" : L"Live — slide "+std::to_wstring(liveIndex+1)));
         refreshing = false;
     }
 
