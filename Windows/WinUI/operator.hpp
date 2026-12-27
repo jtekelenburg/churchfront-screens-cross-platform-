@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 namespace {
@@ -33,6 +34,52 @@ std::wstring controlText(HWND window) {
     std::wstring text(static_cast<size_t>(length) + 1, L'\0');
     text.resize(GetWindowTextW(window, text.data(), length + 1));
     return text;
+}
+
+xaml::Media::Imaging::WriteableBitmap renderSlidePreview(int index) {
+    if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index) ||
+        show.presentation.slides[index].elements.empty()) return nullptr;
+
+    constexpr int width = 640;
+    constexpr int height = 360;
+    constexpr RECT bounds{0, 0, width, height};
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* pixels = nullptr;
+    const auto bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    const auto dc = CreateCompatibleDC(nullptr);
+    xaml::Media::Imaging::WriteableBitmap preview{nullptr};
+    if (bitmap && dc) {
+        const auto previous = SelectObject(dc, bitmap);
+        FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        bool rendered = paintDirectText(dc, bounds, index);
+        if (!rendered) {
+            FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            rendered = paintPositionedSlide(dc, bounds, index);
+        }
+        if (rendered) {
+            GdiFlush();
+            try {
+                preview = xaml::Media::Imaging::WriteableBitmap(width, height);
+                auto buffer = preview.PixelBuffer();
+                uint8_t* destination = nullptr;
+                winrt::check_hresult(buffer.as<::Windows::Storage::Streams::IBufferByteAccess>()->Buffer(&destination));
+                std::memcpy(destination, pixels, width * height * 4);
+                for (size_t alpha = 3; alpha < width * height * 4; alpha += 4) destination[alpha] = 255;
+                preview.Invalidate();
+            } catch (const winrt::hresult_error&) {
+                preview = nullptr;
+            }
+        }
+        SelectObject(dc, previous);
+    }
+    if (dc) DeleteDC(dc);
+    if (bitmap) DeleteObject(bitmap);
+    return preview;
 }
 
 class OperatorView {
@@ -113,6 +160,16 @@ public:
         editSelected();
         if (preview.Text() != L"Created in WinUI" || show.liveSlide != -1 || !goLive.IsEnabled()) {
             throw winrt::hresult_error(E_FAIL, L"New slide text should stay in preview until Go live.");
+        }
+        installPresentation(readPresentation(nlohmann::json::parse(R"({
+            "name":"Layout test","groups":[{"slides":[{"elements":[
+                {"kind":"shape","shape":"rectangle","box":{"x":50,"y":60,"w":500,"h":240},
+                 "fill":{"r":0.2,"g":0.8,"b":0.7,"a":1}}
+            ]}]}]
+        })")), false);
+        slides.SelectedIndex(0);
+        if (!previewImage.Source() || show.liveSlide != -1) {
+            throw winrt::hresult_error(E_FAIL, L"Previewing a positioned slide should render it without sending it live.");
         }
         loadPastedSlides(L"[Welcome]\r\nWelcome to Churchfront\r\nWe’re glad you’re here.\r\n\r\n[Announcement]\r\nService begins shortly.");
         cue(0);
@@ -202,6 +259,11 @@ public:
 
         const auto words = pendingSlide >= 0 ? wide(show.presentation.slides[pendingSlide].text) : liveText();
         preview.Text(winrt::hstring(words));
+        const auto bitmap = pendingSlide >= 0 || !show.blackedOut
+            ? renderSlidePreview(index) : xaml::Media::Imaging::WriteableBitmap{nullptr};
+        previewImage.Source(bitmap);
+        previewImage.Visibility(bitmap ? xaml::Visibility::Visible : xaml::Visibility::Collapsed);
+        preview.Visibility(bitmap ? xaml::Visibility::Collapsed : xaml::Visibility::Visible);
         const auto count = show.presentation.slides.size();
         const auto slideCountText = std::to_wstring(count) + (count == 1 ? L" slide" : L" slides");
         slideCount.Text(winrt::hstring(slideCountText));
@@ -513,6 +575,9 @@ private:
         controls::ScrollViewer scroll;
         scroll.Content(preview);
         place(previewLayout, scroll, 1);
+        previewImage = controls::Image{};
+        previewImage.Stretch(xaml::Media::Stretch::Uniform);
+        place(previewLayout, previewImage, 1);
         emptyHint = label(L"Open a presentation or add a slide.", 15, true);
         emptyHint.TextAlignment(xaml::TextAlignment::Center);
         emptyHint.TextWrapping(xaml::TextWrapping::Wrap);
@@ -591,6 +656,7 @@ private:
     controls::TextBlock preview{nullptr}, previewCaption{nullptr}, status{nullptr};
     controls::TextBlock slideCount{nullptr}, emptyHint{nullptr}, outputStatus{nullptr};
     controls::Border previewBorder{nullptr};
+    controls::Image previewImage{nullptr};
     controls::TextBox draft{nullptr};
 };
 

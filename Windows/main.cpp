@@ -11,6 +11,9 @@
 #pragma comment(lib, "msimg32.lib")
 #ifdef CUESCREENS_WINUI
 #include <microsoft.ui.xaml.window.h>
+#include <robuffer.h>
+#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
@@ -532,11 +535,10 @@ HBITMAP cachedSlideImage(const std::filesystem::path& path) {
 
 // Direct2D/DirectWrite backend: styled text and basic shapes.
 // Unsupported content or device failures fall back to the existing renderer.
-bool paintDirectText(HDC dc, const RECT& bounds) {
+bool paintDirectText(HDC dc, const RECT& bounds, int index) {
     using Microsoft::WRL::ComPtr;
-    if (show.blackedOut || show.canSave || show.liveSlide < 0 ||
-        static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
-    const auto& elements=show.presentation.slides[show.liveSlide].elements;
+    if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index)) return false;
+    const auto& elements=show.presentation.slides[index].elements;
     if (elements.empty()) return false;
     for (const auto& e:elements) {
         if (e.box.w<=0 || e.box.h<=0) return false;
@@ -658,10 +660,9 @@ bool paintDirectText(HDC dc, const RECT& bounds) {
     return ok && SUCCEEDED(result);
 }
 
-bool paintPositionedSlide(HDC dc, const RECT& bounds) {
-    if (show.blackedOut || show.canSave || show.liveSlide < 0 ||
-        static_cast<size_t>(show.liveSlide) >= show.presentation.slides.size()) return false;
-    const auto& slide = show.presentation.slides[show.liveSlide];
+bool paintPositionedSlide(HDC dc, const RECT& bounds, int index) {
+    if (show.canSave || !cs_valid_slide(show.presentation.slides.size(), index)) return false;
+    const auto& slide = show.presentation.slides[index];
     if (slide.elements.empty()) return false;
     // Until media, alpha and transforms are supported, retain the legacy path
     // for slides that require them instead of silently dropping their text.
@@ -785,9 +786,9 @@ void paintOutput(HWND window) {
     RECT bounds{};
     GetClientRect(window, &bounds);
     FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    if (paintDirectText(dc, bounds)) { EndPaint(window, &paint); return; }
+    if (!show.blackedOut && paintDirectText(dc, bounds, show.liveSlide)) { EndPaint(window, &paint); return; }
     FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    if (paintPositionedSlide(dc, bounds)) { EndPaint(window, &paint); return; }
+    if (!show.blackedOut && paintPositionedSlide(dc, bounds, show.liveSlide)) { EndPaint(window, &paint); return; }
     const auto words = liveText();
     if (!words.empty()) {
         SetBkMode(dc, TRANSPARENT);
